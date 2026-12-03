@@ -26,8 +26,19 @@ Use concise paraphrases of what each tool does, keep a relevant source below, an
 | 🌐 GitHub | Code hosting and collaboration | [github.com](https://github.com/) |
 | 🌐 Figma | Interface design and collaboration | [figma.com](https://www.figma.com/) |
 | 🌐 Fizzy | Kanban boards | [fizzy.do](https://www.fizzy.do/) |
+| 🌐 Omarchy Manual | Omarchy documentation manual | [Omarchy v1.6.0 `install/webapps.sh`](https://github.com/omacom/omarchy/blob/v1.6.0/install/webapps.sh) |
+| 🌐 Amap | Maps and directions | [Omarchy launcher](https://github.com/omacom/omarchy/blob/v4.6.0-rc3/applications/Amap.desktop) |
+| 🌐 Bilibili | Video sharing and streaming | [Omarchy launcher](https://github.com/omacom/omarchy/blob/v4.6.0-rc3/applications/Bilibili.desktop) |
+| 🌐 DeepSeek | AI chat assistant | [Omarchy launcher](https://github.com/omacom/omarchy/blob/v4.6.0-rc3/applications/DeepSeek.desktop) |
+| 🌐 Netflix | Film and television streaming | [Omarchy launcher](https://github.com/omacom/omarchy/blob/v4.6.0-rc3/applications/Netflix.desktop) |
+| 🌐 Qwen | AI chat assistant | [Omarchy launcher](https://github.com/omacom/omarchy/blob/v4.6.0-rc3/applications/Qwen.desktop) |
+| 🌐 Spotify | Music and podcast streaming | [Omarchy launcher](https://github.com/omacom/omarchy/blob/v4.6.0-rc3/applications/Spotify.desktop) |
+| 🌐 Weibo | Microblogging and social networking | [Omarchy launcher](https://github.com/omacom/omarchy/blob/v4.6.0-rc3/applications/Weibo.desktop) |
+| 🌐 Herdr | Persistent terminal workspace | [Omarchy launcher](https://github.com/omacom/omarchy/blob/v4.6.0-rc3/applications/Herdr.desktop) |
+| 🌐 Activity Monitor | CPU, memory, disk and network monitor | [Omarchy launcher](https://github.com/omacom/omarchy/blob/v4.6.0-rc3/applications/Activity%20Monitor.desktop) |
 | 🌐 Docker (TUI) | Docker container management in a terminal | [Arch `lazydocker`](https://archlinux.org/packages/extra/x86_64/lazydocker/) |
 | 🌐 Disk Usage (TUI) | Disk usage viewer | [Byron/dua-cli](https://github.com/Byron/dua-cli) |
+| 🌐 Cliamp (TUI) | Terminal music player | [Omarchy v3.7.0 `install/packaging/tuis.sh`](https://github.com/omacom/omarchy/blob/v3.7.0/install/packaging/tuis.sh) |
 | ⬢ codex | OpenAI coding agent | [npm `@openai/codex`](https://www.npmjs.com/package/@openai/codex) |
 | ⬢ claude | Anthropic coding agent | [npm `@anthropic-ai/claude-code`](https://www.npmjs.com/package/@anthropic-ai/claude-code) |
 | ⬢ crush | Terminal coding agent | [mise registry](https://github.com/jdx/mise/blob/v2026.11.1/registry/crush.toml) |

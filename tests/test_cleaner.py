@@ -322,7 +322,7 @@ class CleanerTests(unittest.TestCase):
             self.assertFalse(set(native) & offered)
             for name, path in native.items():
                 with self.subTest(snapshot=snapshot, name=name):
-                    self.run_bash('remove_webapps ' + name, expected=1)
+                    self.run_bash('remove_webapps "$NAME"', expected=1, NAME=name)
                     self.assertEqual(path.read_text(), current['native_desktops'][name])
         self.assertIn('omarchy-browser', CATALOGUES['v4.0.6']['native_desktops'])
         self.assertFalse(self.calls('omarchy-webapp-remove'))
@@ -370,6 +370,24 @@ class CleanerTests(unittest.TestCase):
             subprocess.run(['bash', str(FIXTURES / 'npx-install.sh'), package, command],
                            env=self.env, check=True)
             self.run_bash('is_npm_cli_installed ' + command)
+
+    def test_pnpm_runner_wrappers_and_personal_pnpm_commands(self):
+        installer = FIXTURES / 'legacy/npm-install-bbdf873.sh'
+        for args in [('@openai/codex', 'codex'), ('hunkdiff', 'hunk'),
+                     ('playwright', 'playwright-cli', 'playwright')]:
+            subprocess.run(['bash', str(installer), *args], env=self.env, check=True)
+            self.run_bash('remove_npm_clis "$CMD"', CMD=args[1])
+        wrapper = self.home / '.local/bin/codex'
+        wrapper.write_text('#!/bin/bash\npnpm dlx @openai/codex "$@"\n')
+        self.run_bash('remove_npm_clis codex', expected=1)
+        self.assertTrue(wrapper.exists())
+
+    def test_legacy_npx_templates_require_the_original_npm_package(self):
+        wrapper = self.home / '.local/bin/codex'
+        for launcher in ('npx --yes', 'mise exec node@latest -- npx --yes'):
+            wrapper.write_text(f'#!/bin/bash\nexec {launcher} codex "$@"\n')
+            self.run_bash('remove_npm_clis codex', expected=1)
+            self.assertTrue(wrapper.exists())
 
     def test_custom_scripts_and_symlinks_are_kept(self):
         path = self.home / '.local/bin/gh'
@@ -481,6 +499,15 @@ class CleanerTests(unittest.TestCase):
         self.bindings.write_text('local text = [=[\n]]\nhl.unbind("SUPER + SHIFT + A")\n]=]\n')
         self.assertIn('SUPER + SHIFT + A', self.run_bash('find_packaged_unbind_keys ChatGPT'))
 
+    def test_legacy_focus_keeps_a_personal_launch_command(self):
+        self.bindings.unlink()
+        legacy = self.bindings.with_suffix('.conf')
+        prefix = 'bindd = SUPER SHIFT, O, Notes, exec, omarchy-launch-or-focus "^obsidian$" '
+        original = prefix + '"uwsm-app -- my-notes"\n'
+        legacy.write_text(original + prefix + '"uwsm-app -- obsidian"\n')
+        self.run_bash('cleanup_bindings obsidian')
+        self.assertEqual(legacy.read_text(), original)
+
     def test_domain_matching_rejects_misleading_urls(self):
         for url in ['https://x.com.evil.example', 'https://xXcom',
                     'https://other.example/?next=https://x.com',
@@ -489,6 +516,19 @@ class CleanerTests(unittest.TestCase):
             self.assertEqual(self.run_bash('find_app_bindings X'), '', url)
         self.bindings.write_text('o.bind("K", "Site", { webapp = "https://x.com:443/path" })\n')
         self.assertIn('o.bind', self.run_bash('find_app_bindings X'))
+
+    def test_quoted_legacy_focus_webapp_requires_one_literal_url(self):
+        self.bindings.unlink()
+        legacy = self.bindings.with_suffix('.conf')
+        valid = ('bindd = SUPER SHIFT CTRL, G, Google Messages, exec, '
+                 'omarchy-launch-or-focus-webapp "Google Messages" "https://messages.google.com/"\n')
+        other = (valid.replace('https://messages.google.com/', 'https://example.org/?next=https://messages.google.com/') +
+                 valid.rstrip() + ' && notify-send "personal"\n' +
+                 valid.replace('"https://messages.google.com/"', 'https://messages.google.com/;personal-command'))
+        legacy.write_text(valid + other)
+        self.assertEqual(self.run_bash('find_app_bindings "Google Messages"'), valid)
+        self.run_bash('cleanup_bindings "Google Messages"')
+        self.assertEqual(legacy.read_text(), other)
 
     def test_compound_or_multiline_lua_is_left_alone(self):
         text = ('o.bind("K", "App", { launch = "obsidian" }); do_something()\n'
@@ -580,6 +620,19 @@ class CleanerTests(unittest.TestCase):
         self.run_bash('cleanup_bindings ChatGPT', expected=1)
         self.assertEqual(self.packaged.read_bytes(), original)
         self.assertTrue(self.bindings.is_symlink())
+
+    def test_symlink_into_older_home_checkout_is_refused_after_upgrade(self):
+        target = self.home / '.local/share/omarchy/default/hypr/bindings.conf'
+        target.parent.mkdir(parents=True)
+        original = 'bindd = SUPER, O, App, exec, uwsm-app -- obsidian\n'
+        target.write_text(original)
+        self.bindings.unlink()
+        legacy = self.bindings.with_suffix('.conf')
+        legacy.symlink_to(target)
+        self.run_bash('cleanup_bindings obsidian', expected=1)
+        self.assertEqual(target.read_text(), original)
+        self.assertTrue(legacy.is_symlink())
+        self.assertFalse(list(target.parent.glob('*.backup.*')))
 
     def test_symlink_to_personal_dotfile_is_preserved(self):
         target = self.home / 'dotfiles/bindings.lua'

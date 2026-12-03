@@ -68,7 +68,14 @@ class GumTests(unittest.TestCase):
                         break
                     if not chunk:
                         break
+                    # Older gum versions query the terminal before drawing.
+                    # Mock the background and cursor replies a terminal would send.
+                    previous = len(output)
                     output += chunk
+                    for query, reply in ((b'\x1b]11;?\x1b\\', b'\x1b]11;rgb:0000/0000/0000\x1b\\'),
+                                         (b'\x1b[6n', b'\x1b[1;1R')):
+                        if query in output[max(0, previous - len(query) + 1):]:
+                            os.write(master, reply)
             self.assertIn(needle, output, output.decode(errors='replace'))
 
         read_until(b'Select items to remove:')

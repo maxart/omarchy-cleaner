@@ -30,7 +30,8 @@ def extract(repo, revision):
     drop = re.search(r'^\s*omarchy-pkg-drop\s+([^\n]+)', remover, re.M)
     assert drop, 'No removable package list'
     clis = []
-    for line in read('install/user/mise.sh').splitlines():
+    installer = read('install/user/mise.sh') if 'install/user/mise.sh' in files else ''
+    for line in installer.splitlines():
         if line.lstrip().startswith('#') or 'omarchy-mise-install ' not in line:
             continue
         args = shlex.split(line.split('omarchy-mise-install ', 1)[1], comments=True)
@@ -50,16 +51,16 @@ def extract(repo, revision):
     for path in files:
         if path.startswith('applications/') and path.endswith('.desktop'):
             content = read(path)
-            category = 'desktops' if re.search(r'^Exec=(omarchy-(launch-webapp|webapp-handler)|xdg-terminal-exec)', content, re.M) else 'native_desktops'
+            category = 'desktops' if re.search(r'^Exec=(omarchy-(launch-webapp|webapp-handler|launch-tui btop$|launch-terminal-herdr$)|xdg-terminal-exec)', content, re.M) else 'native_desktops'
             result[category][Path(path).stem] = content
     if 'etc/mise/conf.d/omarchy-tools.toml' in files:
-        tools = tomllib.loads(read('etc/mise/conf.d/omarchy-tools.toml'))['tools']
+        tools = tomllib.loads(read('etc/mise/conf.d/omarchy-tools.toml')).get('tools', {})
         # Aliases verified against mise v2026.11.1 registry bins. Other entries
         # use upstream lazy_bins or the identically named registry binary.
         aliases = {'antigravity-cli': 'agy', 'hey-cli': 'hey', 'oh-my-pi': 'omp'}
         result['lazy_clis'] = [{'package': key, 'command': value.get('lazy_bins', [aliases.get(key, key)])[0]}
                                for key, value in tools.items() if key not in ('node', 'uv')]
-        result['runtimes'] = ['node', 'uv']
+        result['runtimes'] = [key for key in ('node', 'uv') if key in tools]
     return result
 
 

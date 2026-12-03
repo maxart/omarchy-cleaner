@@ -4,13 +4,14 @@
 # Enhanced with gum for a better TUI experience
 
 # Version
-VERSION="3.3"
+VERSION="3.4.0-rc.1"
 
 # Configuration
 # Omarchy migrated Hyprland config from *.conf to *.lua; support whichever the
 # user has (prefer the current .lua format, fall back to legacy .conf).
 BINDINGS_FILE=""
-for candidate in "$HOME/.config/hypr/bindings.lua" "$HOME/.config/hypr/bindings.conf"; do
+# Early releases kept personal shortcuts directly in hyprland.conf.
+for candidate in "$HOME/.config/hypr/bindings.lua" "$HOME/.config/hypr/bindings.conf" "$HOME/.config/hypr/hyprland.conf"; do
     if [[ -f "$candidate" ]]; then
         BINDINGS_FILE="$candidate"
         break
@@ -22,6 +23,7 @@ fi
 REMOVE_BINDINGS=false
 # Package name -> pacman description, filled by load_package_descriptions.
 declare -A PACKAGE_DESCRIPTIONS=()
+declare -A CONFIRMED_SHORTCUT_ONLY=()
 PLANNED_PACKAGES=()
 PACKAGE_PLAN_READY=false
 MISE_DEFAULTS_ITEM="Omarchy default CLI tools (all)"
@@ -29,13 +31,15 @@ PLANNED_MISE_TOOLS=()
 MISE_PLAN_READY=false
 
 # App
-# Lists from: https://github.com/omacom/omarchy/tree/v4.5.0/install
+# Lists from: https://github.com/omacom/omarchy/tree/v4.6.0-rc3/install
 # Apps Omarchy itself offers to drop live in: bin/omarchy-remove-preinstalls
 DEFAULT_APPS=(
     # Packages offered for removal. Floor is Omarchy 4's omarchy-remove-preinstalls
     # drop list; extra reach (docker, chromium, …) stays offered too.
     "aether"
     "cliamp"
+    "fantasi"
+    "flowtunes"
     "hype"
     "kdenlive"
     "libreoffice-fresh"
@@ -53,6 +57,10 @@ DEFAULT_APPS=(
 
     "localsend"
     "chromium"
+    "google-chrome"
+    # 4.6 installs these CLI tools as pacman packages.
+    "pi-coding-agent"
+    "playwright-cli"
     "docker"
     "docker-buildx"
     "docker-compose"
@@ -62,14 +70,22 @@ DEFAULT_APPS=(
     "gpu-screen-recorder"
 
     # No longer in Omarchy 4 base (moved to on-demand installs or replaced).
-    # Only offered if actually installed — 3.x upgrades and optional installs.
+    # Only offered if actually installed — 1.x-3.x upgrades and optional installs.
+    "1password"
     "1password-beta"
     "1password-cli"
     "signal-desktop"
     "spotify"
     "typora"
     "claude-code"
+    "github-cli"
     "opencode"
+    "omarchy-chromium"
+    "obsidian-bin"
+    "localsend-bin"
+    "lazydocker-bin"
+    "zoom"
+    "dropbox-cli"
 
     # Terminals from older Omarchy versions (current default is foot).
     # Only offered if actually installed; remove only if you use another terminal.
@@ -77,6 +93,7 @@ DEFAULT_APPS=(
     "alacritty"
 
     # Uncomment to include in removal list
+    # "adwaita-cursors"
     # "alsa-utils"
     # "asdcontrol"
     # "asdcontrol-git"
@@ -92,6 +109,8 @@ DEFAULT_APPS=(
     # "brightnessctl"
     # "btop"
     # "clang"
+    # "cmake"
+    # "crun"
     # "cups"
     # "cups-browsed"
     # "cups-filters"
@@ -121,16 +140,18 @@ DEFAULT_APPS=(
     # "fd"
     # "ffmpeg"
     # "ffmpegthumbnailer"
+    # "folio"
     # "fontconfig"
     # "foot"
     # "fzf"
+    # "ghostscript"
     # "git"
-    # "github-cli"
     # "gliff"
     # "gnome-calculator"
     # "gnome-disk-utility"
     # "gnome-keyring"
     # "gnome-themes-extra"
+    # "greetd"
     # "grim"
     # "gum"
     # "gvfs-mtp"
@@ -153,6 +174,7 @@ DEFAULT_APPS=(
     # "iwd"
     # "jq"
     # "kernel-modules-hook"
+    # "kmscon"
     # "kvantum-qt5"
     # "lazygit"
     # "less"
@@ -165,6 +187,7 @@ DEFAULT_APPS=(
     # "luarocks"
     # "mako"
     # "man-db"
+    # "maplemono-nf-cn-basic"
     # "mariadb-libs"
     # "mise"
     # "mise-bin"
@@ -173,25 +196,36 @@ DEFAULT_APPS=(
     # "nautilus"
     # "nautilus-python"
     # "networkmanager"
+    # "nodejs"
     # "noto-fonts"
     # "noto-fonts-cjk"
+    # "noto-fonts-cjk-vf"
     # "noto-fonts-emoji"
     # "noto-fonts-extra"
     # "nss-mdns"
     # "neovim"
     # "nvim"
+    # "omarchy-local-ai"
     # "omarchy-nvim"
     # "omarchy-hyprland-titlebars"
     # "omarchy-power-profiles-daemon"
+    # "omarchy-screensaver"
+    # "omarchy-themes-intros"
+    # "omarchy-themes-loops"
+    # "omarchy-tiny-background"
     # "omarchy-walker"
     # "omasnap"
+    # "omaview"
     # "owe"
     # "owe-lockfeed"
     # "pacman-contrib"
     # "pamixer"
+    # "papers"
+    # "plain"
     # "playerctl"
     # "plocate"
     # "plymouth"
+    # "podman"
     # "polkit-gnome"
     # "postgresql-libs"
     # "power-profiles-daemon"
@@ -207,6 +241,7 @@ DEFAULT_APPS=(
     # "qt6-multimedia"
     # "qt6-svg"
     # "qt6-wayland"
+    # "qtengine"
     # "quickshell"
     # "quickshell-git"
     # "ripgrep"
@@ -214,15 +249,18 @@ DEFAULT_APPS=(
     # "rust"
     # "satty"
     # "sddm"
+    # "seatd"
     # "slurp"
     # "socat"
     # "starship"
     # "superwhisper-bin"
     # "sushi"
+    # "sway"
     # "swaybg"
     # "swayosd"
     # "system-config-printer"
     # "tensaku"
+    # "terminus-font"
     # "tesseract"
     # "tesseract-data-eng"
     # "tldr"
@@ -236,10 +274,12 @@ DEFAULT_APPS=(
     # "ttfx"
     # "tzupdate"
     # "udiskie"
+    # "udisks2"
     # "ufw"
     # "unzip"
     # "usbguard"
     # "usage"
+    # "uv"
     # "uwsm"
     # "vi"
     # "waybar"
@@ -249,12 +289,15 @@ DEFAULT_APPS=(
     # "wiremix"
     # "wireplumber"
     # "wl-clipboard"
+    # "wlroots0.20"
     # "woff2-font-awesome"
     # "wtype"
     # "xdg-desktop-portal-gtk"
     # "xdg-desktop-portal-hyprland"
     # "xdg-terminal-exec"
+    # "xdg-user-dirs"
     # "xmlstarlet"
+    # "xorg-xrandr"
     # "xorg-xsetroot"
     # "yaru-icon-theme"
     # "yay"
@@ -262,16 +305,58 @@ DEFAULT_APPS=(
     # "zbar"
     # "zoxide"
 
-    # Architecture/platform additions from Omarchy 4.5.0 (all opt-in).
+    # Legacy Omarchy 1.x-3.x base packages (all opt-in).
+    # "blueberry"
+    # "cargo"
+    # "clipse-bin"
+    # "curl"
+    # "elephant"
+    # "elephant-bluetooth"
+    # "elephant-calc"
+    # "elephant-clipboard"
+    # "elephant-desktopapplications"
+    # "elephant-files"
+    # "elephant-menus"
+    # "elephant-providerlist"
+    # "elephant-runner"
+    # "elephant-symbols"
+    # "elephant-todo"
+    # "elephant-unicode"
+    # "elephant-websearch"
+    # "fcitx5-configtool"
+    # "gcc14"
+    # "hyprland-qtutils"
+    # "hyprpolkitagent"
+    # "hyprshot"
+    # "libreoffice"
+    # "makima-bin"
+    # "man"
+    # "omarchy-lazyvim"
+    # "pavucontrol"
+    # "ttf-font-awesome"
+    # "ttf-jetbrains-mono"
+    # "walker"
+    # "walker-bin"
+    # "wayfreeze-git"
+    # "wget"
+    # "wl-clip-persist"
+    # "wl-screenrec"
+    # "wofi"
+    # "yq"
+
+    # Architecture/platform additions from Omarchy 4.x (all opt-in).
     # These include boot, firmware, and driver packages: catalogue coverage
     # does not imply safe removal. Keep components required by your hardware.
     # Shared aarch64 defaults.
     # "rtkit"                   # PipeWire realtime scheduling; removal can affect audio.
+    # "pipewire-jack"            # Audio routing.
+    # "gst-plugin-pipewire"      # GStreamer audio/video capture.
     # "zram-generator"          # Compressed swap setup.
 
     # Apple Silicon defaults.
     # "omarchy-mac"             # Platform runtime and hardware dependencies.
     # "omarchy-mac-boot"        # Boot integration.
+    # "aurora-bless"             # Startup volume selector.
     # "asahi-bless"
     # "avd-fw"
     # "libva-v4l2_request-avd"
@@ -281,11 +366,13 @@ DEFAULT_APPS=(
     # Qualcomm (Snapdragon) defaults.
     # "linux-firmware-qcom"
     # "qcom-firmware-extract"
+    # "systemd-stub-omarchy"    # ARM boot stub.
     # "systemd-ukify"           # Builds boot images with device trees.
     # "vulkan-freedreno"
     # "pipewire-libcamera"
 
     # Shared NVIDIA N1x and GB10 defaults.
+    # "linux-omarchy-nvidia-open" # Kernel graphics driver.
     # "nvidia-open-dkms"
     # "nvidia-utils"
     # "libva-nvidia-driver"
@@ -315,18 +402,26 @@ DEFAULT_WEBAPPS=(
     "Google Maps"
     "YouTube"
     "X"
+    "Amap"
+    "Bilibili"
+    "DeepSeek"
+    "Netflix"
+    "Qwen"
+    "Spotify"
+    "Weibo"
     "Zoom"
     "Discord"
     "Grok"
-    # Dropped from Omarchy 4 defaults; still offered if a leftover .desktop exists.
+    # Offered across releases and regional installs when present.
     "ChatGPT"
     "GitHub"
     "Figma"
     "Fizzy"
+    "Omarchy Manual"
 )
 
 # TUI desktop launchers shipped alongside the webapps.
-DEFAULT_TUIS=("Docker" "Disk Usage")
+DEFAULT_TUIS=("Docker" "Disk Usage" "Activity Monitor" "Herdr" "Cliamp")
 
 # CLI tools
 # Sources: v4.5.0 etc/mise/conf.d/omarchy-tools.toml and older install/user/mise.sh.
@@ -380,26 +475,92 @@ is_package_installed() {
 # Helpers remove one named launcher. TUIs remain in the same selection section.
 launcher_remove_helper() {
     case "$1" in
-        "Docker"|"Disk Usage") printf '%s\n' omarchy-tui-remove ;;
+        "Docker"|"Disk Usage"|"Activity Monitor"|"Herdr"|"Cliamp") printf '%s\n' omarchy-tui-remove ;;
         *) printf '%s\n' omarchy-webapp-remove ;;
     esac
 }
 
-# Reject native desktop entries or links that happen to share a default's name.
+# Both legacy wrappers and desktop helpers unlink by a path under HOME.
+# A redirected parent can make an apparent personal copy a packaged file.
+personal_directory_is_local() {
+    local parent root
+    root=$(readlink -f -- "$HOME") || return 1
+    parent=$(readlink -m -- "$HOME/$1") || return 1
+    [[ "$parent" == "$root/$1" ]]
+}
+
+# A desktop action can launch a webapp even when the main entry runs a native
+# program. Require exactly one main Exec and never execute its contents.
+desktop_exec() {
+    awk '
+        /^\[/ { main = ($0 == "[Desktop Entry]"); if (main) groups++; next }
+        main && /^Exec=/ { command = substr($0, 6); entries++ }
+        END { if (groups != 1 || entries != 1) exit 1; print command }
+    ' "$1"
+}
+
 is_webapp_installed() {
-    local name="$1"
+    local name="$1" entry url domains
     local desktop_file="$HOME/.local/share/applications/$name.desktop"
     [[ -n "$name" && "$name" != */* && -f "$desktop_file" && ! -L "$desktop_file" ]] || return 1
+    personal_directory_is_local .local/share/applications || return 1
+    entry=$(desktop_exec "$desktop_file") || return 1
     case "$name" in
+        "Activity Monitor") [[ "$entry" == 'omarchy-launch-tui btop' ]]; return ;;
+        "Herdr") [[ "$entry" == 'omarchy-launch-terminal-herdr' ]]; return ;;
+        "Cliamp") [[ "$entry" == 'xdg-terminal-exec --app-id=TUI.tile -e cliamp' ]]; return ;;
         "Docker")
-            grep -qxF 'Exec=xdg-terminal-exec --app-id=TUI.tile -e omarchy-launch-docker-tui' "$desktop_file" ||
-                grep -qxF 'Exec=xdg-terminal-exec --app-id=TUI.tile -e lazydocker' "$desktop_file" ;;
+            # Match the literal terminal variable emitted by older installers.
+            # shellcheck disable=SC2016
+            case "$entry" in
+                'xdg-terminal-exec --app-id=TUI.tile -e omarchy-launch-docker-tui'|\
+                'xdg-terminal-exec --app-id=TUI.tile -e lazydocker'|\
+                '$TERMINAL --class=TUI.tile -e lazydocker'|\
+                'alacritty --class=Docker --title=Docker -e lazydocker') return 0 ;;
+            esac
+            [[ "$entry" =~ ^(alacritty|ghostty|kitty)' --class TUI.tile -e lazydocker'$ ]]
+            return ;;
         "Disk Usage")
-            grep -qxF 'Exec=xdg-terminal-exec --app-id=TUI.float -e bash -c "dua i /"' "$desktop_file" ||
-                grep -qxF "Exec=xdg-terminal-exec --app-id=TUI.float -e bash -c 'dust -r; read -n 1 -s'" "$desktop_file" ;;
-        *)
-            grep -qE '^Exec=(omarchy-launch-webapp|omarchy-webapp-handler[-[:alnum:]]*)([[:space:]]|$)' "$desktop_file" ;;
+            local dust="bash -c 'dust -r; read -n 1 -s'"
+            case "$entry" in
+                'xdg-terminal-exec --app-id=TUI.float -e bash -c "dua i /"'|\
+                "xdg-terminal-exec --app-id=TUI.float -e $dust"|"\$TERMINAL --class=TUI.float -e $dust") return 0 ;;
+            esac
+            [[ "$entry" =~ ^(alacritty|ghostty|kitty)" --class TUI.float -e $dust"$ ]]
+            return ;;
+        "HEY") [[ "$entry" == 'omarchy-webapp-handler-hey %u' ]] && return 0 ;;
+        "Zoom") [[ "$entry" == 'omarchy-webapp-handler-zoom %u' ]] && return 0 ;;
     esac
+    local prefix='chromium --new-window --ozone-platform=wayland --app="'
+    local suffix="\" --name=\"$name\" --class=\"$name\""
+    local unquoted_suffix="\" --name=$name --class=$name"
+    case "$entry" in
+        'omarchy-launch-webapp '*) url=${entry#'omarchy-launch-webapp '} ;;
+        "$prefix"*"$suffix") url=${entry#"$prefix"}; url=${url%"$suffix"} ;;
+        "$prefix"*"$unquoted_suffix")
+            [[ "$name" != *[[:space:]]* ]] || return 1
+            url=${entry#"$prefix"}
+            url=${url%"$unquoted_suffix"} ;;
+        *) return 1 ;;
+    esac
+    domains=$(webapp_domains_for "${name,,}")
+    url_matches_domains "$url" "$domains"
+}
+
+# Match a single literal URL with an ordinary DNS authority. Credentials,
+# secondary arguments and malformed ports cannot identify a shipped launcher.
+url_matches_domains() {
+    local url="$1" domains="$2" host domain
+    local pattern='^https?://([[:alnum:].-]+)(:[0-9]+)?([/?#][^[:space:]"\\]*)?$'
+    [[ -n "$domains" && "$url" =~ $pattern ]] || return 1
+    [[ "$url" == *[';|`<>$']* ]] && return 1
+    host=${BASH_REMATCH[1],,}
+    local -a names
+    IFS='|' read -ra names <<< "$domains"
+    for domain in "${names[@]}"; do
+        [[ "$host" == "$domain" || "$host" == *."$domain" ]] && return 0
+    done
+    return 1
 }
 
 # Known command/package pairs from Omarchy's mise and legacy npm installers.
@@ -419,7 +580,7 @@ cli_packages_for() {
         grok)           printf '%s\n' grok npm:@xai-official/grok ;;
         cursor-agent)   printf '%s\n' cursor-agent ;;
         ghui)           printf '%s\n' ghui npm:@kitlangton/ghui @kitlangton/ghui ;;
-        hunk)           printf '%s\n' hunk aqua:modem-dev/hunk ;;
+        hunk)           printf '%s\n' hunk aqua:modem-dev/hunk hunkdiff ;;
         agy)            printf '%s\n' antigravity-cli ;;
         hey)            printf '%s\n' hey-cli github:basecamp/hey-cli ;;
         basecamp)       printf '%s\n' basecamp github:basecamp/basecamp-cli ;;
@@ -499,6 +660,8 @@ is_npm_cli_installed() {
     local stub="$HOME/.local/bin/$cmd"
     [[ "$cmd" != */* && -f "$stub" && -r "$stub" && ! -L "$stub" ]] || return 1
 
+    personal_directory_is_local .local/bin || return 1
+
     # Hermes has its own upstream ownership contract. --owns only checks the
     # wrapper marker; --remove would also delete its mise environment. From
     # 4.0.5 the wrapper is what lets the pending migration retire that
@@ -509,7 +672,7 @@ is_npm_cli_installed() {
         return $?
     fi
 
-    local package quiet
+    local package quiet bin
     while IFS= read -r package; do
         # 4.0.0 omitted --quiet; later releases include it.
         for quiet in '--quiet ' ''; do
@@ -520,14 +683,29 @@ is_npm_cli_installed() {
                 return 0
             fi
         done
-        if cmp -s -- "$stub" <(legacy_npx_stub "$package" "$cmd"); then
-            return 0
-        fi
-        # Older, minimal pnpm wrappers are accepted only as a complete file.
-        if cmp -s -- "$stub" <(printf '#!/bin/bash\npnpm dlx %s "$@"\n' "$package") ||
-            cmp -s -- "$stub" <(printf '#!/bin/bash\nexec pnpm dlx "%s" "$@"\n' "$package"); then
-            return 0
-        fi
+        # npm package names and the later mise registry keys can identify
+        # different programs. Only match tuples shipped by each npx generation.
+        case "$cmd:$package" in
+            codex:@openai/codex|gemini:@google/gemini-cli|copilot:@github/copilot|opencode:opencode-ai|\
+            playwright-cli:playwright|pi:@mariozechner/pi-coding-agent)
+                if cmp -s -- "$stub" <(printf '#!/bin/bash\nexec npx --yes %s "$@"\n' "$package") ||
+                    cmp -s -- "$stub" <(printf '#!/bin/bash\nexec mise exec node@latest -- npx --yes %s "$@"\n' "$package"); then
+                    return 0
+                fi
+                ;&  # These pairs continued in the longer 3.7+ template.
+            pi:@earendil-works/pi-coding-agent|ghui:@kitlangton/ghui)
+                cmp -s -- "$stub" <(legacy_npx_stub "$package" "$cmd") && return 0 ;;
+        esac
+        # The pnpm-era installer delegated to omarchy-npm-run. A personal
+        # script that invokes pnpm directly does not establish ownership.
+        case "$cmd:$package" in
+            codex:@openai/codex|gemini:@google/gemini-cli|copilot:@github/copilot|opencode:opencode-ai|\
+            pi:@earendil-works/pi-coding-agent|ghui:@kitlangton/ghui|hunk:hunkdiff|playwright-cli:playwright)
+                bin="$cmd"
+                [[ "$cmd" == playwright-cli ]] && bin=playwright
+                cmp -s -- "$stub" <(printf '#!/bin/bash\nexec omarchy-npm-run "%s" "%s" "%s" "$@"\n' \
+                    "$package" "$cmd" "$bin") && return 0 ;;
+        esac
     done < <(cli_packages_for "$cmd")
     return 1
 }
@@ -709,6 +887,13 @@ parse_sections() {
 # Map a webapp name to the URL domain(s) that identify its binding.
 webapp_domains_for() {
     case "$1" in
+        "amap") echo "amap.com" ;;
+        "bilibili") echo "bilibili.com" ;;
+        "deepseek") echo "chat.deepseek.com" ;;
+        "netflix") echo "netflix.com" ;;
+        "qwen") echo "qianwen.com" ;;
+        "spotify") echo "open.spotify.com" ;;
+        "weibo") echo "weibo.com" ;;
         "hey")             echo "app.hey.com|hey.com" ;;
         "basecamp")        echo "basecamp.com|37signals.com" ;;
         "whatsapp")        echo "web.whatsapp.com|whatsapp.com" ;;
@@ -725,6 +910,7 @@ webapp_domains_for() {
         "google maps")     echo "maps.google.com" ;;
         "zoom")            echo "zoom.us|zoom.com" ;;
         "grok")            echo "grok.com" ;;
+        "omarchy manual")  echo "manuals.omamix.org" ;;
         *)                 echo "" ;;
     esac
 }
@@ -741,9 +927,13 @@ app_tokens_for() {
         docker)         printf '%s\n' docker lazydocker omarchy-launch-docker-tui ;;
         docker-buildx)  printf '%s\n' docker-buildx 'docker buildx' ;;
         docker-compose) printf '%s\n' docker-compose 'docker compose' ;;
-        Docker|lazydocker) printf '%s\n' lazydocker omarchy-launch-docker-tui ;;
+        Docker|lazydocker|lazydocker-bin) printf '%s\n' lazydocker omarchy-launch-docker-tui ;;
+        github-cli)     printf '%s\n' gh ;;
+        pi-coding-agent) printf '%s\n' pi ;;
         moonlight-qt)   printf '%s\n' moonlight ;;
-        signal-desktop) printf '%s\n' signal ;;
+        obsidian-bin)   printf '%s\n' obsidian ;;
+        opencode)       printf '%s\n' opencode omarchy-launch-opencode ;;
+        signal-desktop) printf '%s\n' signal signal-desktop ;;
         herdr)          printf '%s\n' herdr terminal-herdr ;;
         *)              printf '%s\n' "$1" ;;
     esac
@@ -754,6 +944,15 @@ app_tokens_for() {
 # docs/item-descriptions.md. The category keeps Grok/grok and HEY/hey apart.
 curated_description_for() {
     case "$1:$2" in
+        "webapp:Amap") echo "Maps and directions" ;;
+        "webapp:Bilibili") echo "Video sharing and streaming" ;;
+        "webapp:DeepSeek") echo "AI chat assistant" ;;
+        "webapp:Netflix") echo "Film and television streaming" ;;
+        "webapp:Qwen") echo "AI chat assistant" ;;
+        "webapp:Spotify") echo "Music and podcast streaming" ;;
+        "webapp:Weibo") echo "Microblogging and social networking" ;;
+        "webapp:Herdr") echo "Persistent terminal workspace" ;;
+        "webapp:Activity Monitor") echo "CPU, memory, disk and network monitor" ;;
         "webapp:HEY")             echo "Email and calendar" ;;
         "webapp:Basecamp")        echo "Project management and team collaboration" ;;
         "webapp:WhatsApp")        echo "Messaging and voice/video calls" ;;
@@ -770,8 +969,10 @@ curated_description_for() {
         "webapp:GitHub")          echo "Code hosting and collaboration" ;;
         "webapp:Figma")           echo "Interface design and collaboration" ;;
         "webapp:Fizzy")           echo "Kanban boards" ;;
+        "webapp:Omarchy Manual")  echo "Omarchy documentation manual" ;;
         "webapp:Docker")          echo "Docker container management in a terminal" ;;
         "webapp:Disk Usage")      echo "Disk usage viewer" ;;
+        "webapp:Cliamp")          echo "Terminal music player" ;;
         "npmcli:codex")           echo "OpenAI coding agent" ;;
         "npmcli:claude")          echo "Anthropic coding agent" ;;
         "npmcli:crush")           echo "Terminal coding agent" ;;
@@ -890,7 +1091,11 @@ find_bindings_in_file() {
     bindings_support_line_cleanup "$bindings_file" || return 0
 
     local domains
-    domains=$(webapp_domains_for "$app_name")
+    # Native spotify and zoom packages can coexist with Spotify and Zoom webapps.
+    domains=""
+    if [[ "$1" != spotify && "$1" != zoom ]]; then
+        domains=$(webapp_domains_for "$app_name")
+    fi
     local -a tokens
     # Preserve the catalogue's case: Docker is a desktop launcher; docker is
     # the engine package. Removing the launcher must not claim engine commands.
@@ -903,8 +1108,11 @@ find_bindings_in_file() {
     local focus="(,[[:space:]]*focus[[:space:]]*=[[:space:]]*(${literal}|true|false)[[:space:]]*)?"
     local lua="^[[:space:]]*o[.]bind[[:space:]]*\([[:space:]]*${literal}[[:space:]]*,[[:space:]]*(${literal}|nil)[[:space:]]*,[[:space:]]*\{[[:space:]]*(launch|tui|omarchy|webapp)[[:space:]]*=[[:space:]]*${literal}[[:space:]]*${focus},?[[:space:]]*\}[[:space:]]*\)[[:space:]]*(--.*)?$"
     local lua_command="^[[:space:]]*o[.]bind[[:space:]]*\([[:space:]]*${literal}[[:space:]]*,[[:space:]]*(${literal}|nil)[[:space:]]*,[[:space:]]*${literal}[[:space:]]*\)[[:space:]]*(--.*)?$"
-    local legacy='^[[:space:]]*bindd[[:space:]]*=.*,[[:space:]]*exec[[:space:]]*,[[:space:]]*(.*)$'
-    local line action command token host domain matched_line
+    local legacy='^[[:space:]]*bind[[:space:]]*=[^,]*,[^,]*,[[:space:]]*exec[[:space:]]*,[[:space:]]*(.*)$'
+    local described='^[[:space:]]*bindd[[:space:]]*=[^,]*,[^,]*,[^,]*,[[:space:]]*exec[[:space:]]*,[[:space:]]*(.*)$'
+    local focus_webapp="^omarchy-launch-or-focus-webapp[[:space:]]+(${literal}|[[:alnum:]_.+-]+)[[:space:]]+(.+)$"
+    local native_focus='^omarchy-launch-or-focus[[:space:]]+([^[:space:]]+)([[:space:]]+"(uwsm-app|uwsm app) -- ([[:alnum:]_.+-]+)( [-[:alnum:]_=]+)*")?$'
+    local line action command token matched_line window_class program
     local line_number=0
     local comment_end=""
     while IFS= read -r line || [[ -n "$line" ]]; do
@@ -929,29 +1137,51 @@ find_bindings_in_file() {
             action=launch
             command="${BASH_REMATCH[4]}"
             command="${command:1:${#command}-2}"
-        elif [[ "$line" =~ $legacy ]]; then
+        elif [[ "$line" =~ $legacy || "$line" =~ $described ]]; then
             command="${BASH_REMATCH[1]}"
-            [[ "$command" == omarchy-launch-webapp\ * || "$command" == omarchy-launch-or-focus-webapp\ * ]] && action=webapp
+            # Match the entire legacy invocation, including a quoted display
+            # name for launch-or-focus. Never treat a URL in another argument
+            # or a chained command as the selected webapp's shortcut.
+            case "$command" in
+                omarchy-launch-or-focus\ *)
+                    [[ "$command" =~ $native_focus ]] || continue
+                    window_class=${BASH_REMATCH[1]}
+                    program=${BASH_REMATCH[4]}
+                    if [[ "$window_class" =~ ^${literal}$ ]]; then
+                        window_class="${window_class:1:${#window_class}-2}"
+                    fi
+                    if [[ "$window_class" == ^*'$' ]]; then
+                        window_class="${window_class:1:${#window_class}-2}"
+                    fi
+                    # Some 3.x bindings use the signal window class to launch
+                    # signal-desktop. Keep personal bindings with a different command.
+                    [[ -z "$program" || "$program" == "$window_class" ||
+                        ( "$window_class" == signal && "$program" == signal-desktop ) ]] || continue
+                    command="$window_class"
+                    action=launch ;;
+                omarchy-launch-webapp\ *) action=webapp; command=${command#* } ;;
+                \$webapp=*) action=webapp; command=${command#*=} ;;
+                omarchy-launch-or-focus-webapp\ *)
+                    [[ "$command" =~ $focus_webapp ]] || continue
+                    action=webapp
+                    command=${BASH_REMATCH[3]} ;;
+            esac
+            if [[ "$action" == webapp && "$command" =~ ^${literal}$ ]]; then
+                command="${command:1:${#command}-2}"
+            fi
         else
             continue
         fi
 
+        # This dispatcher launches native Spotify or its web fallback.
+        [[ "$action" == omarchy && "$command" == spotify ]] && continue
         if [[ -n "$domains" ]]; then
-            [[ "$action" == webapp ]] || continue
-            if [[ "$command" =~ https?://([^/\?\#\"\'[:space:]]+) ]]; then
-                host="${BASH_REMATCH[1],,}"
-                [[ "$host" != *@* ]] || continue
-                host="${host%%:*}"
-                local -a domain_list
-                IFS='|' read -r -a domain_list <<< "$domains"
-                for domain in "${domain_list[@]}"; do
-                    if [[ "$host" == "$domain" || "$host" == *."$domain" ]]; then
-                        printf '%s\n' "$matched_line"
-                        break
-                    fi
-                done
+            if [[ "$action" == webapp ]] && url_matches_domains "$command" "$domains"; then
+                printf '%s\n' "$matched_line"
             fi
         elif [[ "$action" != webapp ]]; then
+            # A compound shell command can serve multiple applications.
+            [[ "$command" == *[';&|`<>']* || "$command" == *"\$("* ]] && continue
             for token in "${tokens[@]}"; do
                 if [[ -n "$action" ]]; then
                     if [[ "$command" == "$token" || "$command" == "$token "* ]]; then
@@ -962,14 +1192,21 @@ find_bindings_in_file() {
                     # Literal command tokens, with the launchers used by legacy Omarchy.
                     local launcher
                     # shellcheck disable=SC2016 # Match the literal legacy $terminal variable.
-                    for launcher in 'uwsm-app --' 'uwsm app --' 'omarchy-launch-or-focus' \
+                    for launcher in 'uwsm-app --' 'uwsm app --' \
                         'omarchy-launch-tui' 'omarchy-launch-or-focus-tui' '$terminal -e'; do
                         if [[ "$command" == "$launcher $token" || "$command" == "$launcher $token "* ||
-                            "$command" == "$launcher \"$token\"" || "$command" == "$launcher '$token'" ]]; then
+                            "$command" == "$launcher \"$token\"" || "$command" == "$launcher \"$token\" "* ||
+                            "$command" == "$launcher '$token'" || "$command" == "$launcher '$token' "* ]]; then
                             printf '%s\n' "$matched_line"
                             break 2
                         fi
                     done
+                    # Omarchy 3.3.0 bound opencode directly through its helper script.
+                    if [[ "$token" == omarchy-launch-opencode &&
+                        ( "$command" == "$token" || "$command" == "$token "* ) ]]; then
+                        printf '%s\n' "$matched_line"
+                        break
+                    fi
                 fi
             done
         fi
@@ -1019,6 +1256,7 @@ lua_key_is_unbound() {
     local wanted="${1//[[:space:]]/}"
     local pattern="^hl[.]unbind[[:space:]]*\([[:space:]]*[\"']([^\"']+)[\"'][[:space:]]*\)[[:space:]]*(--.*)?$"
     local line key comment_end=""
+    local guard="if o and o.region and o.region() == \"${2:-}\" then "
     while IFS= read -r line || [[ -n "$line" ]]; do
         if [[ -z "$comment_end" && "$line" =~ \[(=*)\[ ]]; then
             comment_end="]${BASH_REMATCH[1]}]"
@@ -1026,6 +1264,10 @@ lua_key_is_unbound() {
         if [[ -n "$comment_end" ]]; then
             [[ "$line" == *"$comment_end"* ]] && comment_end=""
             continue
+        fi
+        if [[ -n "${2:-}" && "$line" == "$guard"*' end' ]]; then
+            line="${line#"$guard"}"
+            line="${line% end}"
         fi
         if [[ "$line" =~ $pattern ]]; then
             key="${BASH_REMATCH[1]//[[:space:]]/}"
@@ -1035,17 +1277,38 @@ lua_key_is_unbound() {
     return 1
 }
 
+# Read only the regional module the stock application bindings actually load.
+# Its keys can map to different apps after an edition switch. Scope generated
+# unbinds to the same region, including when this home is used on an older OS.
 find_packaged_unbind_keys() {
-    local file line key
-    file=$(packaged_applications_bindings_file) || return 0
-    while IFS= read -r line; do
-        key=$(extract_lua_bind_key "$line")
-        # Keys are emitted as Lua strings. Reject anything needing escaping.
-        [[ -n "$key" && "$key" != *\\* ]] || continue
-        if ! lua_key_is_unbound "$key"; then
-            printf '%s\n' "$key"
+    local applications region="" file line key statement
+    applications=$(packaged_applications_bindings_file) || return 0
+    local -a files=("$applications")
+    local loader='require("default.hypr.require_optional").module("default.hypr.bindings.regions." .. o.region())'
+    if grep -Fxq "  $loader" "$applications"; then
+        region=$(omarchy-region 2>/dev/null) || region=""
+        if [[ "$region" =~ ^(global|[a-z]{2})$ && -f "${applications%/*}/regions/$region.lua" ]]; then
+            files+=("${applications%/*}/regions/$region.lua")
         fi
-    done < <(find_bindings_in_file "$1" "$file")
+    fi
+    for file in "${files[@]}"; do
+        local scope=""
+        [[ "$file" != "$applications" ]] && scope="$region"
+        while IFS= read -r line; do
+            key=$(extract_lua_bind_key "$line")
+            [[ -n "$key" && "$key" != *\\* && "$key" != *[[:cntrl:]]* ]] || continue
+            lua_key_is_unbound "$key" "$scope" && continue
+            if [[ "${2:-}" == statements ]]; then
+                statement="hl.unbind(\"$key\")"
+                if [[ -n "$scope" ]]; then
+                    statement="if o and o.region and o.region() == \"$scope\" then $statement end"
+                fi
+                printf '%s\n' "$statement"
+            else
+                printf '%s\n' "$key"
+            fi
+        done < <(find_bindings_in_file "$1" "$file")
+    done
 }
 
 item_has_bindings() {
@@ -1065,27 +1328,30 @@ count_item_bindings() {
 # Apply both user-line removal and packaged unbinds in one backed-up replacement.
 # Put unbinds BEFORE personal overrides so a replacement on the same key survives.
 cleanup_bindings() {
-    local -a line_numbers=() keys=()
+    local -a line_numbers=() unbinds=()
     local original_checksum=""
     if [[ -f "$BINDINGS_FILE" ]]; then
         original_checksum=$(sha256sum < "$BINDINGS_FILE") || return 1
     fi
-    local item line key
+    local item line
     for item in "$@"; do
         while IFS= read -r line; do
             [[ -n "$line" ]] && line_numbers+=("$line")
         done < <(find_bindings_in_file "$item" "$BINDINGS_FILE" line_numbers)
-        while IFS= read -r key; do
-            [[ -n "$key" ]] && keys+=("$key")
-        done < <(find_packaged_unbind_keys "$item")
+        while IFS= read -r line; do
+            [[ -n "$line" ]] && unbinds+=("$line")
+        done < <(find_packaged_unbind_keys "$item" statements)
     done
-    [[ ${#line_numbers[@]} -gt 0 || ${#keys[@]} -gt 0 ]] || return 0
+    [[ ${#line_numbers[@]} -gt 0 || ${#unbinds[@]} -gt 0 ]] || return 0
 
-    local file user_root packaged_root
+    local file user_root packaged_root legacy_root
     file=$(readlink -m -- "$BINDINGS_FILE") || return 1
     user_root=$(readlink -f -- "$HOME") || return 1
     packaged_root=$(readlink -m -- "${OMARCHY_PATH:-/usr/share/omarchy}") || return 1
-    if [[ "$file" != "$user_root/"* || "$file" == "$packaged_root/"* ]]; then
+    # Pre-4 installs can keep the upstream checkout in the user's home, even
+    # after an upgrade changes OMARCHY_PATH to the system package directory.
+    legacy_root=$(readlink -m -- "$HOME/.local/share/omarchy") || return 1
+    if [[ "$file" != "$user_root/"* || "$file" == "$packaged_root/"* || "$file" == "$legacy_root/"* ]]; then
         gum log --level error "Refusing to edit bindings outside your personal configuration: $file"
         return 1
     fi
@@ -1109,11 +1375,9 @@ cleanup_bindings() {
     fi
 
     if ! (
-        if [[ ${#keys[@]} -gt 0 ]]; then
+        if [[ ${#unbinds[@]} -gt 0 ]]; then
             printf '%s\n' '-- Omarchy Cleaner: disable removed apps before personal overrides.' || exit 1
-            while IFS= read -r key; do
-                printf 'hl.unbind("%s")\n' "$key" || exit 1
-            done < <(printf '%s\n' "${keys[@]}" | sort -u)
+            printf '%s\n' "${unbinds[@]}" | sort -u || exit 1
             printf '\n' || exit 1
         fi
         if [[ -n "$backup_file" ]]; then
@@ -1457,8 +1721,13 @@ print_confirmation_items() {
     columns=$(terminal_columns)
     for name in "$@"; do
         label="$name"
-        if [[ "$type" == webapp ]] && ! is_webapp_installed "$name"; then
-            label="$name (shortcut only)"
+        if [[ "$type" == webapp ]]; then
+            if is_webapp_installed "$name"; then
+                CONFIRMED_SHORTCUT_ONLY["$name"]=false
+            else
+                CONFIRMED_SHORTCUT_ONLY["$name"]=true
+                label="$name (shortcut only)"
+            fi
         fi
         description=$(item_description "$type" "$name")
         [[ -n "$description" ]] && label+=" — $description"
@@ -1519,15 +1788,56 @@ remove_packages() {
 remove_webapps() {
     REMOVED_WEBAPPS=()
     SHORTCUT_ONLY_WEBAPPS=()
-    local failed=0 current=0 webapp helper desktop_file
+    local failed=0 current=0 webapp helper helper_path desktop_file duplicate
+    local -a remove_command
     for webapp in "$@"; do
         ((current++))
         gum style --foreground 51 "[$current/$#] Processing: $webapp"
         desktop_file="$HOME/.local/share/applications/$webapp.desktop"
         if is_webapp_installed "$webapp"; then
+            if [[ "${CONFIRMED_SHORTCUT_ONLY[$webapp]:-}" == true ]]; then
+                gum log --level warn "Kept $webapp: a launcher appeared after shortcut-only confirmation"
+                ((failed++))
+                continue
+            fi
+            # Newer helpers recursively index desktops by basename and remove the
+            # first match. Refuse an ambiguous name before giving it to the helper.
+            if ! duplicate=$(find "${desktop_file%/*}" -mindepth 2 -name "$webapp.desktop" -printf x -quit) ||
+                [[ -n "$duplicate" ]]; then
+                gum log --level warn "Kept $webapp: could not verify a unique launcher path"
+                ((failed++))
+                continue
+            fi
             helper=$(launcher_remove_helper "$webapp")
-            if gum spin --spinner dot --show-error --title "Removing $webapp..." -- \
-                "$helper" "$webapp" && [[ ! -e "$desktop_file" && ! -L "$desktop_file" ]]; then
+            helper_path=$(type -P "$helper")
+            remove_command=("$helper" "$webapp")
+            if [[ -z "$helper_path" ]]; then
+                # Early 1.x had web2app shell functions and no named remover.
+                # Unlink only the checked historical desktop, preserving icons.
+                case "$(desktop_exec "$desktop_file")" in
+                    'chromium --new-window --ozone-platform=wayland --app='*|'alacritty --class=Docker --title=Docker -e lazydocker')
+                        remove_command=(rm -- "$desktop_file") ;;
+                    *)
+                        gum log --level error "✗ Kept $webapp: removal helper $helper is not available"
+                        ((failed++))
+                        continue ;;
+                esac
+            # Omarchy 2.0.0 splits multiword names. Its helper can remove
+            # unrelated desktops for each word in the selected name.
+            elif [[ "$webapp" == *" "* ]] && grep -qxF "for APP_NAME in \$APP_NAMES; do" "$helper_path"; then
+                remove_command=(rm -- "$desktop_file")
+            fi
+            # Helpers also delete icons by basename. A redirected icon directory
+            # can point to a shared theme, so keep its icons and unlink just the desktop.
+            if [[ "${remove_command[0]}" != rm ]] &&
+                { ! personal_directory_is_local .local/share/applications/icons ||
+                  ! personal_directory_is_local .local/share/icons/hicolor/256x256/apps; }; then
+                remove_command=(rm -- "$desktop_file")
+            fi
+            # The cleaner reports the result itself. On headless sessions the
+            # upstream notification can fail after the launcher is already gone.
+            if OMARCHY_REMOVE_NOTIFY=false gum spin --spinner dot --show-error --title "Removing $webapp..." -- \
+                "${remove_command[@]}" && [[ ! -e "$desktop_file" && ! -L "$desktop_file" ]]; then
                 REMOVED_WEBAPPS+=("$webapp")
                 gum log --level info "✓ Removed launcher: $webapp"
             else

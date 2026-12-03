@@ -8,7 +8,15 @@ Catalogue entries record full commit IDs in `catalogues.json`:
 
 | Revision | Commit | Fixtures |
 | --- | --- | --- |
-| 3.8.4 | [8fcc9d6](https://github.com/omacom/omarchy/tree/8fcc9d6048af4cb0e3af8512c78049857a3b53dd) | `npx-install.sh` |
+| 1.1.0 | [3d871ad](https://github.com/omacom/omarchy/tree/3d871adc4a01360a06ddc49b00b801e13d365d8e) | `legacy/Basecamp-1.1.0.desktop`, `legacy/Docker-1.1.0.desktop`, `legacy/Zoom-1.1.0.desktop`, `legacy/hyprland-1.1.0.conf` |
+| 1.11.0 | [1746c75](https://github.com/omacom/omarchy/tree/1746c7556c312a9cc81bd7a53ede9d317e3c1860) | `legacy/bindings-1.11.0.conf` |
+| 1.13.0 | [79bdb15](https://github.com/omacom/omarchy/tree/79bdb151d136baa6d7bd50d3fe519db877212c9b) | `legacy/omarchy-webapp-remove-1.13.0` |
+| 2.0.0 | [acc1e2f](https://github.com/omacom/omarchy/tree/acc1e2f75728a8ea9cc594b01697fdadc10dbcce) | `legacy/omarchy-webapp-remove-2.0.0`, `legacy/omarchy-tui-remove-2.0.0` |
+| 3.1.4 | [e58569b](https://github.com/omacom/omarchy/tree/e58569b947012eed458488e8c7777c5da27f7a9c) | `legacy/bindings-3.1.4.conf` |
+| 3.3.0 | [8873f03](https://github.com/omacom/omarchy/tree/8873f03cb1bfef325cf61ffa8c2cca2ac98132ac) | `legacy/bindings-3.3.0.conf` |
+| 3.5.0 | [76d09b2](https://github.com/omacom/omarchy/tree/76d09b29b75e878fbaa67279c08d339cd4538055) | `legacy/npx-install-3.5.0.sh` |
+| 3.5.1 | [236a34b](https://github.com/omacom/omarchy/tree/236a34b23c3734b363f3e569ee75a8f5dd0a4969) | `legacy/npx-install-3.5.1.sh` |
+| 3.8.4 | [8fcc9d6](https://github.com/omacom/omarchy/tree/8fcc9d6048af4cb0e3af8512c78049857a3b53dd) | `npx-install.sh`, `legacy/bindings-3.8.4.conf`, `legacy/omarchy-webapp-remove-3.8.4`, `legacy/omarchy-tui-remove-3.8.4` |
 | 4.0.0 | [f002044](https://github.com/omacom/omarchy/tree/f0020448ca87329199de7cb12f2015ebc4a3e5e7) | `applications-4.0.0.lua`, `mise-install-4.0.0.sh` |
 | 4.0.2 | [346e69e](https://github.com/omacom/omarchy/tree/346e69e1cec6c4e8924531874af6ba010a1bc99e) | Catalogue, `applications.lua` |
 | Quattro | [959e49d](https://github.com/omacom/omarchy/tree/959e49dc52a60d35b299d4e13372bc74dd0797ae) | Catalogue |
@@ -16,6 +24,9 @@ Catalogue entries record full commit IDs in `catalogues.json`:
 | Quattro | [10f1cbf](https://github.com/omacom/omarchy/tree/10f1cbf7cfbeb8771697dbd493d2f2562db99d7b) | Catalogue, `applications-10f1cbf.lua` |
 | 4.0.6 | [237f1b4](https://github.com/omacom/omarchy/tree/237f1b4071a0bff2296c6d740ba2b9fd695ebfa0) | Catalogue |
 | 4.5.0 | [ac2690c](https://github.com/omacom/omarchy/tree/ac2690cd7be4f47e4a255f5e2e78d904d436b068) | Catalogue and all `*-4.5.0.*` source fixtures |
+| 4.6.0-rc3 | [68a637d](https://github.com/omacom/omarchy/tree/68a637db93ab5bdfcb839bff3005814445533ab4) | Catalogue, active region bindings and launcher removal helpers |
+
+The pre-4.0 development fixture `legacy/npm-install-bbdf873.sh` copies [the pnpm wrapper generator](https://github.com/omacom/omarchy/blob/bbdf873aec93e24bbccf62504c71d83b2fb07102/bin/omarchy-npm-install). Its short wrappers call `omarchy-npm-run` and include the binary name separately for aliases such as `playwright-cli`.
 
 ## Source paths and shared data
 
@@ -32,6 +43,10 @@ Shared fixtures preserve these verified equivalences:
 - The 4.0.6 package, drop, CLI, and launcher lists match 4.0.4. Native fixtures add the browser link handler.
 
 `native_desktops` contains ownership-rejection cases; the first three catalogue snapshots did not record this field. In 4.5, `clis` is empty because provisioning no longer creates wrappers. `lazy_clis` and `runtimes` record declarations separately; aliases and Qwen's binary were checked against mise v2026.11.1.
+
+The `4.6.0-rc3/` directory mirrors the contents of the three corresponding `bin/omarchy-*` scripts and the Lua files in `default/hypr/bindings/`. Its tests execute the named removal helpers against temporary user launchers with notifications disabled. The default mise declaration file contains only comments and there is no wrapper installer in `install/user/mise.sh` at this tag.
+
+The `legacy/` directory pins pre-4 (`v1.1.0`–`v3.8.4`) desktops (`applications/*.desktop`), `config/hypr/bindings.conf` revisions, early `bin/omarchy-npx-install` generators, and `bin/omarchy-webapp-remove` / `bin/omarchy-tui-remove` helpers for isolated offline tests in `tests/test_legacy.py`.
 
 ## Refresh fixtures
 

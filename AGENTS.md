@@ -1,6 +1,6 @@
 # Contributor and agent guidance
 
-Omarchy Cleaner is a self-contained Bash script using gum for its terminal interface. Runtime code lives in `omarchy-cleaner.sh`; isolated tests and pinned upstream fixtures live in `tests/`. Read [README.md](README.md) for usage and [4.5 compatibility](docs/v4.5.0-compatibility.md) for the current support boundary.
+Omarchy Cleaner is a self-contained Bash script using gum for its terminal interface. Runtime code lives in `omarchy-cleaner.sh`; isolated tests and pinned upstream fixtures live in `tests/`. Read [README.md](README.md) for usage and current coverage, and [4.5 compatibility](docs/v4.5.0-compatibility.md) for previous guest validation.
 
 ## Code map
 
@@ -26,7 +26,7 @@ Compare against the exact Omarchy tag being claimed, using an available local up
 - `applications/*.desktop`: webapp and terminal-launcher names and commands
 - `etc/mise/conf.d/omarchy-tools.toml`, `bin/omarchy-mise-default-tools`: 4.5 lazy defaults and opt-out contract
 - `install/user/mise.sh`, `bin/omarchy-mise-install`, `bin/omarchy-install-hermes-cli`: older CLI names, wrappers and ownership contracts
-- `default/hypr/bindings/applications.lua`: packaged shortcuts
+- `default/hypr/bindings/applications.lua`: packaged shortcuts. The 4.6 RC loads the active edition’s `regions/<code>.lua` from the same directory.
 - Legacy `install/packaging/webapps.sh`, `install/packaging/npx.sh`, `bin/omarchy-npx-install`: older launcher and wrapper formats
 
 Keep every upstream removable package active, plus Cleaner's additional offerings. Other base packages belong in the commented catalogue. Retain older names such as `ghostty`, `alacritty`, and `xournalpp`; offer them only when detected.
@@ -53,7 +53,7 @@ Do not infer ownership from arbitrary shims or use `disable_tools`, which also b
 
 Use `parse_sections` for the combined array: packages, `--webapps--`, then `--npmclis--`. Terminal launchers share the webapp section. Keep selected results newline-delimited and names quoted so spaces survive. Map selected display rows by exact match, preserving category distinctions.
 
-Prefer personal `bindings.lua`, with legacy `bindings.conf` fallback. Packaged defaults live under `${OMARCHY_PATH:-/usr/share/omarchy}/default/hypr/bindings/`. Never edit packaged config or set the global `preinstalls-removed` marker.
+Prefer personal `bindings.lua`, with legacy `bindings.conf` fallback. Early 1.x kept personal bindings directly in `hyprland.conf`. Packaged defaults live under `${OMARCHY_PATH:-/usr/share/omarchy}/default/hypr/bindings/`. Never edit packaged config or set the global `preinstalls-removed` marker.
 
 Preserve these cleanup constraints:
 

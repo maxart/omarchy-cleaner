@@ -26,7 +26,7 @@ Compare against the exact Omarchy tag being claimed, using an available local up
 - `applications/*.desktop`: webapp and terminal-launcher names and commands
 - `etc/mise/conf.d/omarchy-tools.toml`, `bin/omarchy-mise-default-tools`: 4.5 lazy defaults and opt-out contract
 - `install/user/mise.sh`, `bin/omarchy-mise-install`, `bin/omarchy-install-hermes-cli`: older CLI names, wrappers and ownership contracts
-- `default/hypr/bindings/applications.lua`: packaged shortcuts. The 4.6 RC loads the active edition’s `regions/<code>.lua` from the same directory.
+- `default/hypr/bindings/applications.lua`: packaged shortcuts. Omarchy 4.6 loads the active edition’s `regions/<code>.lua` from the same directory.
 - Legacy `install/packaging/webapps.sh`, `install/packaging/npx.sh`, `bin/omarchy-npx-install`: older launcher and wrapper formats
 
 Keep every upstream removable package active, plus Cleaner's additional offerings. Other base packages belong in the commented catalogue. Retain older names such as `ghostty`, `alacritty`, and `xournalpp`; offer them only when detected.

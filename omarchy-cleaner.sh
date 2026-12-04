@@ -4,7 +4,7 @@
 # Enhanced with gum for a better TUI experience
 
 # Version
-VERSION="3.4.0-rc.1"
+VERSION="3.4.0"
 
 # Configuration
 # Omarchy migrated Hyprland config from *.conf to *.lua; support whichever the
@@ -31,7 +31,7 @@ PLANNED_MISE_TOOLS=()
 MISE_PLAN_READY=false
 
 # App
-# Lists from: https://github.com/omacom/omarchy/tree/v4.6.0-rc3/install
+# Lists from: https://github.com/omacom/omarchy/tree/v4.6.0/install
 # Apps Omarchy itself offers to drop live in: bin/omarchy-remove-preinstalls
 DEFAULT_APPS=(
     # Packages offered for removal. Floor is Omarchy 4's omarchy-remove-preinstalls
@@ -213,6 +213,8 @@ DEFAULT_APPS=(
     # "omarchy-themes-intros"
     # "omarchy-themes-loops"
     # "omarchy-tiny-background"
+    # "omarchy-tiny-launcher"
+    # "omarchy-tiny-status"
     # "omarchy-walker"
     # "omasnap"
     # "omaview"
@@ -347,6 +349,9 @@ DEFAULT_APPS=(
     # Architecture/platform additions from Omarchy 4.x (all opt-in).
     # These include boot, firmware, and driver packages: catalogue coverage
     # does not imply safe removal. Keep components required by your hardware.
+    # x86_64-only default on Omarchy 4.6.0.
+    # "omarchy-boot-secure"      # Keep for Secure Boot management.
+
     # Shared aarch64 defaults.
     # "rtkit"                   # PipeWire realtime scheduling; removal can affect audio.
     # "pipewire-jack"            # Audio routing.
@@ -390,7 +395,7 @@ DEFAULT_APPS=(
 )
 
 # Webapps
-# List from: https://github.com/omacom/omarchy/blob/quattro/applications
+# List from: https://github.com/omacom/omarchy/tree/v4.6.0/applications
 # (packaged .desktop files copied to ~/.local/share/applications).
 DEFAULT_WEBAPPS=(
     "HEY"
@@ -1066,21 +1071,36 @@ terminal_columns() {
 # A line-oriented matcher cannot safely interpret mixed Lua string expressions.
 # Decline user-line deletion for ambiguous long-string layouts anywhere in a file.
 # Default unbinds can still be prepended without changing that file's own lines.
-bindings_support_line_cleanup() {
-    local line opening prefix rest
-    local simple_prefix='^[[:space:]]*(--|((local[[:space:]]+)?[[:alpha:]_][[:alnum:]_]*[[:space:]]*=[[:space:]]*))?$'
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        if [[ "$line" =~ \[(=*)\[ ]]; then
-            opening="${BASH_REMATCH[0]}"
-            prefix="${line%%"$opening"*}"
-            rest="${line#*"$opening"}"
-            # Includes closers before the opener, quoted openers, and multiple
-            # regions on one line. Keeping extra lines is safer than guessing.
-            if [[ ! "$prefix" =~ $simple_prefix || "$line" =~ \]=*\] || "$rest" =~ \[=*\[ ]]; then
-                return 1
-            fi
-        fi
-    done < "$1"
+binding_source_lines() {
+    # Keep physical line numbers for personal binding removal. Buffer until EOF
+    # so an ambiguous opener anywhere in the file suppresses the entire scan.
+    awk '
+        {
+            if (end_delimiter != "") {
+                if (index($0, end_delimiter)) {
+                    if (match(substr($0, index($0, end_delimiter) + length(end_delimiter)), /\[=*\[/)) {
+                        ambiguous = 1; exit
+                    }
+                    end_delimiter = ""
+                }
+            } else if (match($0, /\[=*\[/)) {
+                prefix = substr($0, 1, RSTART - 1)
+                opener = substr($0, RSTART, RLENGTH)
+                rest = substr($0, RSTART + RLENGTH)
+                if (prefix !~ /^[[:space:]]*(--|((local[[:space:]]+)?[[:alpha:]_][[:alnum:]_]*[[:space:]]*=[[:space:]]*))?$/ ||
+                    $0 ~ /\]=*\]/ || rest ~ /\[=*\[/) {
+                    ambiguous = 1; exit
+                }
+                end_delimiter = "]" substr(opener, 2, length(opener) - 2) "]"
+            } else {
+                lines[NR] = $0
+            }
+        }
+        END {
+            if (ambiguous || end_delimiter != "") exit 1
+            for (i = 1; i <= NR; ++i) print lines[i]
+        }
+    ' "$1"
 }
 
 # Match only complete, single-line bindings; never evaluate the user's config.
@@ -1088,7 +1108,6 @@ find_bindings_in_file() {
     local app_name="${1,,}"
     local bindings_file="$2"
     [[ -f "$bindings_file" ]] || return 0
-    bindings_support_line_cleanup "$bindings_file" || return 0
 
     local domains
     # Native spotify and zoom packages can coexist with Spotify and Zoom webapps.
@@ -1114,19 +1133,10 @@ find_bindings_in_file() {
     local native_focus='^omarchy-launch-or-focus[[:space:]]+([^[:space:]]+)([[:space:]]+"(uwsm-app|uwsm app) -- ([[:alnum:]_.+-]+)( [-[:alnum:]_=]+)*")?$'
     local line action command token matched_line window_class program
     local line_number=0
-    local comment_end=""
     while IFS= read -r line || [[ -n "$line" ]]; do
         ((line_number++))
         matched_line="$line"
         [[ "${3:-}" == line_numbers ]] && matched_line="$line_number"
-        # Conservatively leave Lua long comments/strings and multiline bindings alone.
-        if [[ -z "$comment_end" && "$line" =~ \[(=*)\[ ]]; then
-            comment_end="]${BASH_REMATCH[1]}]"
-        fi
-        if [[ -n "$comment_end" ]]; then
-            [[ "$line" == *"$comment_end"* ]] && comment_end=""
-            continue
-        fi
         action=""
         command=""
         if [[ "$line" =~ $lua ]]; then
@@ -1210,7 +1220,7 @@ find_bindings_in_file() {
                 fi
             done
         fi
-    done < "$bindings_file"
+    done < <(binding_source_lines "$bindings_file")
 }
 
 find_app_bindings() {
@@ -1225,15 +1235,23 @@ packaged_applications_bindings_file() {
     local candidate="$root/default/hypr/bindings/applications.lua"
     [[ -f "$candidate" ]] || return 1
     local config="$HOME/.config/hypr/hyprland.lua"
-    local line preinstalled="" defaults=""
+    local line config_lines preinstalled="" defaults=""
+    local assignment='^[[:space:]]*omarchy_(default|preinstalled)_bindings[[:space:]]*=[[:space:]]*'
+    local literal='^(true|false)[[:space:]]*;?[[:space:]]*(--.*)?$'
+    local switch value
     if [[ -f "$config" ]]; then
-        while IFS= read -r line || [[ -n "$line" ]]; do
-            if [[ "$line" =~ ^[[:space:]]*omarchy_default_bindings[[:space:]]*=[[:space:]]*(true|false) ]]; then
+        config_lines=$(binding_source_lines "$config") || return 1
+        while IFS= read -r line; do
+            [[ "$line" =~ $assignment ]] || continue
+            switch="${BASH_REMATCH[1]}"
+            value="${line#"${BASH_REMATCH[0]}"}"
+            [[ "$value" =~ $literal ]] || return 1
+            if [[ "$switch" == default ]]; then
                 defaults="${BASH_REMATCH[1]}"
-            elif [[ "$line" =~ ^[[:space:]]*omarchy_preinstalled_bindings[[:space:]]*=[[:space:]]*(true|false) ]]; then
+            else
                 preinstalled="${BASH_REMATCH[1]}"
             fi
-        done < "$config"
+        done <<< "$config_lines"
     fi
     [[ "$defaults" == false || "$preinstalled" == false ]] && return 1
     if [[ "$preinstalled" != true && -f "$HOME/.local/state/omarchy/preinstalls-removed" ]]; then
@@ -1252,19 +1270,11 @@ extract_lua_bind_key() {
 # Only standalone active unbinds count; examples in comments do not.
 lua_key_is_unbound() {
     [[ -f "$BINDINGS_FILE" ]] || return 1
-    bindings_support_line_cleanup "$BINDINGS_FILE" || return 1
     local wanted="${1//[[:space:]]/}"
     local pattern="^hl[.]unbind[[:space:]]*\([[:space:]]*[\"']([^\"']+)[\"'][[:space:]]*\)[[:space:]]*(--.*)?$"
-    local line key comment_end=""
+    local line key
     local guard="if o and o.region and o.region() == \"${2:-}\" then "
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        if [[ -z "$comment_end" && "$line" =~ \[(=*)\[ ]]; then
-            comment_end="]${BASH_REMATCH[1]}]"
-        fi
-        if [[ -n "$comment_end" ]]; then
-            [[ "$line" == *"$comment_end"* ]] && comment_end=""
-            continue
-        fi
+    while IFS= read -r line; do
         if [[ -n "${2:-}" && "$line" == "$guard"*' end' ]]; then
             line="${line#"$guard"}"
             line="${line% end}"
@@ -1273,7 +1283,7 @@ lua_key_is_unbound() {
             key="${BASH_REMATCH[1]//[[:space:]]/}"
             [[ "${key^^}" == "${wanted^^}" ]] && return 0
         fi
-    done < "$BINDINGS_FILE"
+    done < <(binding_source_lines "$BINDINGS_FILE")
     return 1
 }
 
@@ -1285,7 +1295,7 @@ find_packaged_unbind_keys() {
     applications=$(packaged_applications_bindings_file) || return 0
     local -a files=("$applications")
     local loader='require("default.hypr.require_optional").module("default.hypr.bindings.regions." .. o.region())'
-    if grep -Fxq "  $loader" "$applications"; then
+    if binding_source_lines "$applications" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | grep -Fxq "$loader"; then
         region=$(omarchy-region 2>/dev/null) || region=""
         if [[ "$region" =~ ^(global|[a-z]{2})$ && -f "${applications%/*}/regions/$region.lua" ]]; then
             files+=("${applications%/*}/regions/$region.lua")

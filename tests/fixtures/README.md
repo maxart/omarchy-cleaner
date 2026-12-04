@@ -25,6 +25,8 @@ Catalogue entries record full commit IDs in `catalogues.json`:
 | 4.0.6 | [237f1b4](https://github.com/omacom/omarchy/tree/237f1b4071a0bff2296c6d740ba2b9fd695ebfa0) | Catalogue |
 | 4.5.0 | [ac2690c](https://github.com/omacom/omarchy/tree/ac2690cd7be4f47e4a255f5e2e78d904d436b068) | Catalogue and all `*-4.5.0.*` source fixtures |
 | 4.6.0-rc3 | [68a637d](https://github.com/omacom/omarchy/tree/68a637db93ab5bdfcb839bff3005814445533ab4) | Catalogue, active region bindings and launcher removal helpers |
+| Quattro | [c82aef5](https://github.com/omacom/omarchy/tree/c82aef5ea06b0bb53757085c5d377517be7c702b) | Catalogue with Tiny launcher and status packages, and the x86_64-only Secure Boot package |
+| 4.6.0 | [1b37ae9](https://github.com/omacom/omarchy/tree/1b37ae97a9c2f52ed8ad156182f6b6505175d10e) | Stable catalogue including the x86_64-only Secure Boot package |
 
 The pre-4.0 development fixture `legacy/npm-install-bbdf873.sh` copies [the pnpm wrapper generator](https://github.com/omacom/omarchy/blob/bbdf873aec93e24bbccf62504c71d83b2fb07102/bin/omarchy-npm-install). Its short wrappers call `omarchy-npm-run` and include the binary name separately for aliases such as `playwright-cli`.
 
@@ -44,7 +46,7 @@ Shared fixtures preserve these verified equivalences:
 
 `native_desktops` contains ownership-rejection cases; the first three catalogue snapshots did not record this field. In 4.5, `clis` is empty because provisioning no longer creates wrappers. `lazy_clis` and `runtimes` record declarations separately; aliases and Qwen's binary were checked against mise v2026.11.1.
 
-The `4.6.0-rc3/` directory mirrors the contents of the three corresponding `bin/omarchy-*` scripts and the Lua files in `default/hypr/bindings/`. Its tests execute the named removal helpers against temporary user launchers with notifications disabled. The default mise declaration file contains only comments and there is no wrapper installer in `install/user/mise.sh` at this tag.
+The `4.6.0-rc3/` directory mirrors the contents of the three corresponding `bin/omarchy-*` scripts and the Lua files in `default/hypr/bindings/`. All six files are byte-identical at the 4.6.0 tag. The stable tests use these shared files and the stable catalogue. They execute the named removal helpers against temporary user launchers with notifications disabled. The default mise declaration file contains only comments and there is no wrapper installer in `install/user/mise.sh` at this tag.
 
 The `legacy/` directory pins pre-4 (`v1.1.0`–`v3.8.4`) desktops (`applications/*.desktop`), `config/hypr/bindings.conf` revisions, early `bin/omarchy-npx-install` generators, and `bin/omarchy-webapp-remove` / `bin/omarchy-tui-remove` helpers for isolated offline tests in `tests/test_legacy.py`.
 

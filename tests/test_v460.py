@@ -1,4 +1,4 @@
-"""4.6 RC package, launcher and region contracts in disposable homes."""
+"""4.6 package, launcher and region contracts in disposable homes."""
 from pathlib import Path
 import shutil
 import subprocess
@@ -8,7 +8,7 @@ import test_cleaner as harness
 
 
 FIXTURES = harness.FIXTURES / '4.6.0-rc3'
-CATALOGUE = harness.CATALOGUES['v4.6.0-rc3']
+CATALOGUE = harness.CATALOGUES['v4.6.0']
 
 
 class Compatibility460Tests(unittest.TestCase):
@@ -68,7 +68,28 @@ class Compatibility460Tests(unittest.TestCase):
         self.packaged.write_text('-- Old installation with a leftover regions directory\n')
         self.assertEqual(self.run_bash('find_packaged_unbind_keys Qwen'), '')
 
-    def test_rc_helpers_remove_only_selected_launchers(self):
+    def test_commented_region_loader_and_global_switches(self):
+        self.load_regions()
+        loader = next(line for line in self.packaged.read_text().splitlines()
+                      if 'bindings.regions.' in line)
+        config = self.bindings.with_name('hyprland.lua')
+        config.write_text('omarchy_default_bindings = false; -- personal\n--[=[\nomarchy_default_bindings = true\n]=]\n')
+        self.assertEqual(self.run_bash('find_packaged_unbind_keys ChatGPT'), '')
+        config.write_text('omarchy_default_bindings = some_function()\n')
+        self.assertEqual(self.run_bash('find_packaged_unbind_keys ChatGPT'), '')
+        config.write_text('--[=[\nomarchy_default_bindings = false\n]=]\n')
+        self.packaged.write_text('--[=[\n' + loader + '\n]=]\n')
+        self.assertEqual(self.run_bash('find_packaged_unbind_keys ChatGPT'), '')
+        self.packaged.write_text('\t' + loader.strip() + '\n')
+        self.assertEqual(self.run_bash('find_packaged_unbind_keys ChatGPT'), 'SUPER + SHIFT + A\n')
+
+    def test_secure_boot_is_catalogued_but_never_offered_by_default(self):
+        self.assertIn('omarchy-boot-secure', CATALOGUE['x86_64_only'])
+        self.assertIn('omarchy-boot-secure', CATALOGUE['base'])
+        self.assertEqual(self.run_bash('get_installed_packages',
+                                      INSTALLED_PACKAGES='omarchy-boot-secure fantasi'), 'fantasi\n')
+
+    def test_release_helpers_remove_only_selected_launchers(self):
         for helper in ('omarchy-tui-remove', 'omarchy-webapp-remove'):
             self.install_helper(helper)
         notifier = self.bin / 'omarchy-notification-send'

@@ -10,28 +10,28 @@ To run this checkout, open an Omarchy terminal as your normal user and run:
 ./omarchy-cleaner.sh
 ```
 
-To run the published version from `main`:
+To run the stable 3.4.0 release:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/maxart/omarchy-cleaner/main/omarchy-cleaner.sh | bash
+curl -fsSL https://raw.githubusercontent.com/maxart/omarchy-cleaner/v3.4.0/omarchy-cleaner.sh | bash
 ```
 
 Type to filter, press Tab to select items, then Enter to review descriptions and confirm. Nothing is preselected.
 
 ## Compatibility
 
-Cleaner checks what is installed, including on machines upgraded across releases. The source audit covers the 78 available upstream tags from 1.1.0 through 4.6.0-rc3, plus [Quattro at `157f6a4`](https://github.com/omacom/omarchy/tree/157f6a4a9d4e17eef69de6b55392183aca96e63d).
+Cleaner checks what is installed, including on machines upgraded across releases. The source audit covers 79 upstream tags from 1.1.0 through [4.6.0](https://github.com/omacom/omarchy/tree/1b37ae97a9c2f52ed8ad156182f6b6505175d10e).
 
 | Omarchy | What the isolated tests exercise |
 | --- | --- |
 | 1.x and 2.x | Chromium webapp launchers, early terminal launchers, multiword names, and personal shortcuts in `hyprland.conf` or `bindings.conf`. |
 | 3.x | Named removal helpers, legacy npx wrappers, and Hyprland launch-or-focus shortcuts. |
 | 4.0 and 4.5 | Lua shortcuts, individual legacy wrappers, and the opt-out for the complete 4.5 mise tool set. |
-| 4.6.0-rc3 | Package-based CLI tools, an empty mise declaration file, terminal launchers, and both global and China webapp shortcuts. |
+| 4.6.0 and its RCs | Package-based CLI tools, an empty mise declaration file, terminal launchers, and both global and China webapp shortcuts. |
 
-On a fresh x86_64 installation of Omarchy 4.6.0-rc3 (global edition), all 116 regression tests passed. Live checks through the piped entry point verified that cancelling kept packages, launchers, and shortcuts intact. Removing ChatGPT removed its active Hyprland shortcut and backed up the original bindings. Removing Activity Monitor kept `btop` installed even with desktop notifications unavailable. Selecting `fantasi` removed only that package.
+Cleaner 3.4.0 passed all 118 regression tests on the host and in an x86_64 global-edition VM upgraded from Omarchy 4.6.0-rc3 to the signed 4.6.0-1 Omarchy and settings packages. Through the piped entry point, cancelling at selection or final confirmation preserved the package inventory, launchers, and bindings. Selecting `fantasi` removed only that package. Removing Activity Monitor kept `btop`, and removing ChatGPT backed up the original bindings and removed its active shortcut. Switching the same guest to China bindings restored DeepSeek on that key. The Secure Boot package stayed installed throughout.
 
-Coverage for earlier releases and the China edition comes from pinned upstream fixtures. Cleaner 3.3 also had live checks on Omarchy 4.5.0 and 4.0.6. See the [previous guest results](docs/v4.5.0-compatibility.md) and [fixture revisions](tests/fixtures/README.md).
+Earlier releases are covered by pinned fixtures. Cleaner 3.4.0-rc.1 also had live checks on a fresh 4.6.0-rc3 installation, and Cleaner 3.3 had live checks on 4.5.0 and 4.0.6. See the [previous guest results](docs/v4.5.0-compatibility.md) and [fixture revisions](tests/fixtures/README.md).
 
 ## What removal does
 
@@ -40,9 +40,11 @@ Coverage for earlier releases and the China edition comes from pinned upstream f
 - **Individual CLI entries:** deletes recognized legacy wrappers in `~/.local/bin`. Customized files and symlinks stay.
 - **Omarchy default CLI tools (all):** appears when the upstream helper reports active declarations. It opts out of the entire 4.5 default mise tool set, **including Node.js and uv**. Confirmation lists every tool. Individual lazy defaults cannot be removed separately. Installed tools, caches, personal/project declarations, and unselected legacy wrappers stay.
 
-On 4.6, Fantasi and FlowTunes are package choices. Pi and Playwright CLI also appear as packages when installed that way. The empty 4.6 mise file produces no group entry. Regional webapps and the Activity Monitor and Herdr terminal launchers appear when detected. Removing a launcher keeps the underlying program.
+On 4.6.0, the new x86_64 Secure Boot package stays commented out. Fantasi and FlowTunes are package choices. Pi and Playwright CLI also appear as packages when installed that way. The empty 4.6 mise file produces no group entry. Regional webapps and the Activity Monitor and Herdr terminal launchers appear when detected. Removing a launcher keeps the underlying program.
 
-Optional shortcut cleanup backs up your bindings, removes supported literal bindings, and disables packaged shortcuts before your personal overrides. It runs only for successful removals. On 4.6, unbinds for regional defaults apply only in the corresponding edition, so a later switch between global and China preserves the other edition’s shortcuts. Computed or multiline bindings need manual editing.
+Optional shortcut cleanup backs up your bindings, removes supported literal bindings, and disables packaged shortcuts before your personal overrides. It runs only for successful removals. On 4.6, Cleaner scopes new regional unbinds to the active edition. If you upgrade with an older unconditional `hl.unbind`, it still applies in both editions. Review it in your personal bindings if a regional shortcut is missing.
+
+Computed or multiline bindings need manual editing. Cleaner skips packaged shortcut discovery when it cannot safely read the binding switches in `hyprland.lua`. Ambiguous bracket syntax can also cause it to skip personal shortcuts, including shell `[[ ... ]]` expressions in legacy `.conf` files. In those cases a removed app can keep a shortcut.
 
 The CLI group also backs up existing mise settings and attempts recovery if shim refresh fails. Conflicting personal ignore lists and linked settings are refused.
 

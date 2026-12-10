@@ -1,8 +1,8 @@
 # Item descriptions
 
-Confirmation shows a short functional description for each item. Packages use pacman metadata; webapps, terminal launchers, and CLI tools use `curated_description_for`. Descriptions do not affect name search, ownership checks, or removal targets.
+Both the live `fzf` selection preview (when `fzf` ≥ 0.46.0 is used) and the final confirmation screen show a short functional description for each item. Packages use pacman metadata; webapps, terminal launchers, and CLI tools use `curated_description_for`. Descriptions never enter fuzzy name search (`fzf --with-nth=1 --nth=1`), ownership checks, or removal targets.
 
-Package descriptions are queried once for the complete plan using `LC_ALL=C` without wrapping. Control characters are removed; gum wraps complete confirmation rows to the terminal width.
+Package descriptions are queried in bulk using `LC_ALL=C` without wrapping (`COLUMNS=0`): once for the offered packages before selection when using `fzf`, and again for the complete recursive removal plan before final confirmation. Control characters are stripped; `fzf` wraps preview descriptions and `gum` wraps confirmation rows to the terminal width. When falling back to `gum filter` (`OMARCHY_CLEANER_SELECTOR=gum` or `fzf` < 0.46.0 / unavailable), descriptions appear on confirmation only.
 
 ## Editing and sources
 

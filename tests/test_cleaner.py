@@ -20,7 +20,35 @@ name = pathlib.Path(sys.argv[0]).name
 args = sys.argv[1:]
 with open(os.environ['CALL_LOG'], 'a') as log:
     log.write(json.dumps([name, *args]) + '\n')
-if name == 'gum':
+if name == 'fzf':
+    if args == ['--version']:
+        pathlib.Path(os.environ['CALL_LOG'] + '.fzf-version-env').write_text(json.dumps({
+            'FZF_DEFAULT_OPTS': os.environ.get('FZF_DEFAULT_OPTS', 'unset'),
+            'FZF_DEFAULT_OPTS_FILE': os.environ.get('FZF_DEFAULT_OPTS_FILE', 'unset'),
+        }))
+        print(os.environ.get('STUB_FZF_VERSION', '0.46.0 (stub)'))
+        sys.exit(int(os.environ.get('STUB_FZF_VERSION_RESULT', '0')))
+    rows = sys.stdin.read().splitlines()
+    pathlib.Path(os.environ['CALL_LOG'] + '.filter').write_text(''.join(row + '\n' for row in rows))
+    pathlib.Path(os.environ['CALL_LOG'] + '.fzf-env').write_text(json.dumps({
+        'FZF_DEFAULT_OPTS': os.environ.get('FZF_DEFAULT_OPTS', 'unset'),
+        'FZF_DEFAULT_OPTS_FILE': os.environ.get('FZF_DEFAULT_OPTS_FILE', 'unset'),
+        'SHELL': os.environ.get('SHELL', 'unset'),
+        'BASH_ENV': os.environ.get('BASH_ENV', 'unset'),
+    }))
+    if 'FZF_RESULT' in os.environ:
+        result = int(os.environ['FZF_RESULT'])
+    elif os.environ.get('FILTER_RESULT') == '1':
+        result = 130
+    else:
+        result = int(os.environ.get('FILTER_RESULT', '0'))
+    picked = []
+    for wanted in filter(None, os.environ.get('FILTER_SELECTION', '').split('\n')):
+        picked += [row for row in rows
+                   if row.split('\t', 1)[0] == wanted or row.split('\t', 1)[0].startswith(wanted + ' ')][:1]
+    print('\n'.join(picked))
+    sys.exit(result)
+elif name == 'gum':
     if args[0] == 'spin':
         command = args[args.index('--') + 1:]
         if command[0] == 'sleep': sys.exit(0)
@@ -117,7 +145,7 @@ class CleanerTests(unittest.TestCase):
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         self.log = self.root / 'calls.jsonl'
-        for name in ('gum', 'sudo', 'pacman', 'omarchy-webapp-remove',
+        for name in ('fzf', 'gum', 'sudo', 'pacman', 'omarchy-webapp-remove',
                      'omarchy-tui-remove', 'omarchy-install-hermes-cli', 'clear'):
             path = self.bin / name
             path.write_text('#!' + sys.executable + '\n' + STUB)
@@ -932,12 +960,95 @@ class CleanerTests(unittest.TestCase):
                                INSTALLED_PACKAGES='docker docker-buildx',
                                STUB_PACKAGE_DESCRIPTIONS=json.dumps({'docker': 'Containers',
                                                                     'docker-buildx': 'Docker Docker Docker'}))
+        self.assertEqual([row.split('\t')[0] for row in rows], ['📦 docker ⌨', '📦 docker-buildx'])
+        self.assertEqual([row.split('\t')[1] for row in rows], ['📦 docker ⌨', '📦 docker-buildx'])
+        self.assertEqual([row.split('\t')[3] for row in rows], ['Containers', 'Docker Docker Docker'])
+        fzf_calls = [call for call in self.calls('fzf') if call[1:] != ['--version']]
+        self.assertEqual(len(fzf_calls), 1)
+        args = fzf_calls[0]
+        self.assertIn('--nth=1', args)
+        self.assertIn('--with-nth=1', args)
+        self.assertTrue(any(arg.startswith('--preview=') and '{2}' in arg and '{4}' in arg for arg in args))
+        self.assertTrue(any(arg.startswith('--bind=') and 'double-click:ignore' in arg and 'FZF_SELECT_COUNT' in arg for arg in args))
+
+    def test_gum_fallback_keeps_descriptions_out_of_filter_rows(self):
+        rows = self.filter_rows('enhanced_select_packages docker docker-buildx',
+                               OMARCHY_CLEANER_SELECTOR='gum',
+                               INSTALLED_PACKAGES='docker docker-buildx',
+                               STUB_PACKAGE_DESCRIPTIONS=json.dumps({'docker': 'Containers',
+                                                                    'docker-buildx': 'Docker Docker Docker'}))
         self.assertEqual(rows, ['📦 docker ⌨', '📦 docker-buildx'])
         self.assertFalse([call for call in self.calls('pacman') if '--' in call])
 
     def test_selector_ignores_inherited_preselection(self):
-        self.filter_rows(GUM_FILTER_SELECTED='*')
+        self.filter_rows(OMARCHY_CLEANER_SELECTOR='gum', GUM_FILTER_SELECTED='*')
         self.assertEqual(Path(str(self.log) + '.filter-env').read_text(), '')
+
+    def test_fzf_selector_clears_inherited_env_and_forces_bash(self):
+        self.filter_rows(FZF_DEFAULT_OPTS='--preview "echo evil"',
+                         FZF_DEFAULT_OPTS_FILE='/tmp/custom',
+                         SHELL='/usr/bin/fish',
+                         BASH_ENV='/tmp/evil-bash-env')
+        env = json.loads(Path(str(self.log) + '.fzf-env').read_text())
+        self.assertEqual(env['FZF_DEFAULT_OPTS'], '')
+        self.assertEqual(env['FZF_DEFAULT_OPTS_FILE'], '')
+        self.assertEqual(env['BASH_ENV'], '')
+        self.assertTrue(env['SHELL'].endswith('/bash'), env['SHELL'])
+        version_env = json.loads(Path(str(self.log) + '.fzf-version-env').read_text())
+        self.assertEqual(version_env['FZF_DEFAULT_OPTS'], '')
+        self.assertEqual(version_env['FZF_DEFAULT_OPTS_FILE'], '')
+
+    def test_fzf_preview_wrap_matches_version(self):
+        for version, expected_wrap in (('0.46.0 (stub)', ',wrap,'), ('0.68.0 (stub)', ',wrap-word,')):
+            with self.subTest(version=version):
+                self.log.unlink(missing_ok=True)
+                self.filter_rows('enhanced_select_packages docker',
+                                 INSTALLED_PACKAGES='docker',
+                                 STUB_FZF_VERSION=version)
+                fzf_calls = [call for call in self.calls('fzf') if call[1:] != ['--version']]
+                self.assertEqual(len(fzf_calls), 1)
+                preview_win = [arg for arg in fzf_calls[0] if arg.startswith('--preview-window=')]
+                self.assertEqual(len(preview_win), 1)
+                self.assertIn(expected_wrap, preview_win[0])
+
+    def test_old_fzf_version_falls_back_to_gum(self):
+        rows = self.filter_rows('enhanced_select_packages docker',
+                               INSTALLED_PACKAGES='docker',
+                               STUB_FZF_VERSION='0.44.1 (debian)')
+        self.assertEqual(rows, ['📦 docker ⌨'])
+        self.assertEqual([call for call in self.calls('fzf') if call[1:] != ['--version']], [])
+        self.assertTrue(any(call[1] == 'filter' for call in self.calls('gum')))
+
+    def test_fzf_runtime_error_warns_and_falls_back_to_gum(self):
+        output = self.run_bash('enhanced_select_packages docker; printf "RESULT<%s>\\n" "$SELECTED_PACKAGES"',
+                               INSTALLED_PACKAGES='docker',
+                               FZF_RESULT='2',
+                               FILTER_SELECTION='📦 docker ⌨')
+        self.assertIn('fzf selector failed (exit 2); falling back to gum', output)
+        self.assertIn('RESULT<docker>', output)
+        self.assertTrue(any(call[1] == 'filter' for call in self.calls('gum')))
+
+    def test_preview_title_strips_control_characters_and_tabs_fall_back_to_gum(self):
+        rows = self.filter_rows('enhanced_select_packages --webapps-- "App\x1b[31mName"',
+                               INSTALLED_PACKAGES='')
+        self.assertEqual(rows[0].split('\t')[1], '🌐 App [31mName (shortcut only)')
+        self.assertFalse(any(ord(c) < 32 for c in rows[0].split('\t')[1]))
+
+        self.log.unlink(missing_ok=True)
+        tab_output = self.run_bash('enhanced_select_packages --webapps-- "Bad\tName"; printf "RESULT<%s>\\n" "$SELECTED_WEBAPPS"',
+                                   INSTALLED_PACKAGES='',
+                                   FILTER_SELECTION='🌐 Bad\tName (shortcut only)')
+        self.assertEqual([call for call in self.calls('fzf') if call[1:] != ['--version']], [])
+        self.assertIn('RESULT<Bad\tName>', tab_output)
+
+    def test_main_respects_gum_selector_override(self):
+        self.packaged.unlink()
+        output = self.run_bash('main', INSTALLED_PACKAGES='opencode', CONFIRM_RESULT='1',
+                               OMARCHY_CLEANER_SELECTOR='gum',
+                               FILTER_SELECTION='📦 opencode')
+        self.assertEqual([call for call in self.calls('fzf') if call[1:] != ['--version']], [])
+        self.assertTrue(any(call[1] == 'filter' for call in self.calls('gum')))
+        self.assertIn('• opencode — Test package opencode', output)
 
     def test_confirmation_retains_full_unicode_descriptions(self):
         description = '基于本地纯文本文件夹的强大知识库，支持双向链接、图谱视图和丰富的社区插件生态系统'

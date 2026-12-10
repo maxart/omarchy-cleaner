@@ -30,5 +30,15 @@ jobs:
           echo 'd842e06d93dbed90af48cb8dd10698db6f22e331fc40346bb37bbc753109edc2  gum.tar.gz' | sha256sum --check
           tar -xzf gum.tar.gz
           echo "CLEANER_TEST_GUM=$RUNNER_TEMP/gum_2.0.2_Linux_x86_64/gum" >> "$GITHUB_ENV"
+      - name: Prepare fzf (minimum supported 0.46.0) for real selector checks
+        env:
+          FZF_RELEASE: https://github.com/junegunn/fzf/releases/download/0.46.0/fzf-0.46.0-linux_amd64.tar.gz
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --location --retry 3 "$FZF_RELEASE" -o fzf.tar.gz
+          echo '122da61584a9aef38f23597b0e5f10416ab3a4ad78b6f20d632d03e35ced63c1  fzf.tar.gz' | sha256sum --check
+          mkdir -p fzf-0.46.0
+          tar -xzf fzf.tar.gz -C fzf-0.46.0
+          echo "CLEANER_TEST_FZF=$RUNNER_TEMP/fzf-0.46.0/fzf" >> "$GITHUB_ENV"
       - name: Run isolated regression tests
         run: python3 -m unittest discover -s tests -v

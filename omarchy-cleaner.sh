@@ -1422,13 +1422,46 @@ cleanup_bindings() {
     gum log --level info "✓ Cleaned up keyboard shortcuts"
 }
 
-# Enhanced selection menu using gum with integrated keyboard toggle
+# Minimum fzf version required for transform, FZF_SELECT_COUNT, and responsive
+# preview options (0.46.0+).
+fzf_version_at_least() {
+    local min_major="$1" min_minor="$2"
+    local version_line version major minor
+    version_line=$(FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf --version 2>/dev/null) || return 1
+    version="${version_line%% *}"
+    if [[ "$version" =~ ^([0-9]+)\.([0-9]+) ]]; then
+        major="${BASH_REMATCH[1]}"
+        minor="${BASH_REMATCH[2]}"
+        (( 10#$major > min_major || (10#$major == min_major && 10#$minor >= min_minor) ))
+        return
+    fi
+    return 1
+}
+
+fzf_version_supported() {
+    fzf_version_at_least 0 46
+}
+
+use_fzf_selector() {
+    [[ "${OMARCHY_CLEANER_SELECTOR:-}" == "gum" ]] && return 1
+    command -v fzf >/dev/null 2>&1 || return 1
+    fzf_version_supported
+}
+
+# Enhanced selection menu using fzf (with live description preview) or gum fallback
 enhanced_select_packages() {
     local installed_packages=("$@")
     local all_items=()
     local item_types=()
     local display_items=()
     local bindings_found=()
+    local fzf_rows=()
+    local use_fzf=false
+    local fzf_fallback_warning=""
+
+    if use_fzf_selector; then
+        use_fzf=true
+    fi
     
     # Split the combined argument list (packages, --webapps--, --npmclis--) into
     # typed items.
@@ -1446,19 +1479,38 @@ enhanced_select_packages() {
         item_types+=("npmcli")
     done
 
+    if [[ "$use_fzf" == true ]]; then
+        load_package_descriptions "${PARSED_PACKAGES[@]}"
+    fi
+
     # Build display items with type indicators and binding markers
     for i in "${!all_items[@]}"; do
         local prefix=""
+        local type_label=""
         case "${item_types[$i]}" in
-            webapp) prefix="🌐 " ;;
-            npmcli) prefix="⬢ " ;;
-            *)      prefix="📦 " ;;
+            webapp)
+                prefix="🌐 "
+                type_label="Webapp / TUI"
+                ;;
+            npmcli)
+                prefix="⬢ "
+                if [[ "${all_items[$i]}" == "$MISE_DEFAULTS_ITEM" ]]; then
+                    type_label="CLI tool group"
+                else
+                    type_label="CLI tool"
+                fi
+                ;;
+            *)
+                prefix="📦 "
+                type_label="Package"
+                ;;
         esac
 
         # Check if this item has keyboard bindings (CLI stubs have none)
         local suffix=""
         if [[ "${item_types[$i]}" == webapp ]] && ! is_webapp_installed "${all_items[$i]}"; then
             suffix=" (shortcut only)"
+            type_label="Webapp / TUI (shortcut only)"
         fi
         local item_bindings=""
         if [[ "${item_types[$i]}" != "npmcli" ]]; then
@@ -1472,6 +1524,21 @@ enhanced_select_packages() {
         else
             bindings_found[i]=0
             display_items+=("${prefix}${all_items[$i]}${suffix}")
+        fi
+
+        if [[ "$use_fzf" == true ]]; then
+            if [[ "${display_items[$i]}" == *$'\t'* || "${display_items[$i]}" == *$'\n'* ]]; then
+                use_fzf=false
+                fzf_rows=()
+            else
+                local preview_title description binding_note=""
+                preview_title=$(clean_description "${display_items[$i]}")
+                description=$(item_description "${item_types[$i]}" "${all_items[$i]}")
+                if [[ ${bindings_found[$i]} -eq 1 ]]; then
+                    binding_note="Has keyboard shortcuts (optional cleanup next)"
+                fi
+                fzf_rows+=("${display_items[$i]}"$'\t'"${preview_title}"$'\t'"${type_label}"$'\t'"${description}"$'\t'"${binding_note}")
+            fi
         fi
     done
     
@@ -1530,15 +1597,30 @@ enhanced_select_packages() {
         echo ""
     }
     
+    local fzf_preview='printf "\033[1;38;5;39m%s\033[0m\n" {2}; printf "\033[38;5;240m%s\033[0m\n\n" {3}; if [ -n {4} ]; then printf "%s\n" {4}; else printf "\033[38;5;240mNo description available.\033[0m\n"; fi; if [ -n {5} ]; then printf "\n\033[38;5;51m⌨  %s\033[0m\n" {5}; fi'
+
     # App selection interface - no keyboard toggle here anymore
     while true; do
         show_main_header
+
+        if [[ -n "$fzf_fallback_warning" ]]; then
+            gum log --level warn "$fzf_fallback_warning"
+            echo ""
+            fzf_fallback_warning=""
+        fi
         
         # Show help text for selection
-        gum style \
-            --foreground 51 \
-            --italic \
-            "Select items to remove (Tab to select, Enter to review descriptions)"
+        if [[ "$use_fzf" == true ]]; then
+            gum style \
+                --foreground 51 \
+                --italic \
+                "Tab to select · Ctrl-A to invert/all · ↑↓ to inspect · Enter to confirm · Esc to cancel"
+        else
+            gum style \
+                --foreground 51 \
+                --italic \
+                "Select items to remove (Tab to select, Enter to review descriptions)"
+        fi
         
         if [[ "$has_bindings" == true ]]; then
             gum style \
@@ -1549,18 +1631,61 @@ enhanced_select_packages() {
         
         echo ""
         
-        if ! selected_items=$(printf '%s\n' "${display_items[@]}" | \
-            GUM_FILTER_SELECTED='' gum filter \
-                --limit 0 \
-                --no-limit \
-                --indicator " ▸" \
-                --selected-prefix " ✓ " \
-                --unselected-prefix "   " \
-                --placeholder "Type to filter..." \
-                --header "Select items to remove:" \
-                --height 15); then
-            # The selector was cancelled.
-            return 1
+        if [[ "$use_fzf" == true ]]; then
+            local selector_status=0
+            local fzf_wrap="wrap"
+            if fzf_version_at_least 0 68; then
+                fzf_wrap="wrap-word"
+            fi
+            # Run fzf's preview and transform commands under bash (not the user's
+            # login shell, which may be fish/nushell). --nth=1 is kept as
+            # belt-and-braces alongside --with-nth=1 so descriptions never enter search.
+            selected_items=$(printf '%s\n' "${fzf_rows[@]}" | \
+                SHELL="${BASH:-/bin/bash}" BASH_ENV='' FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' fzf \
+                    --multi \
+                    --delimiter=$'\t' \
+                    --with-nth=1 \
+                    --nth=1 \
+                    --height=55% \
+                    --min-height=14 \
+                    --layout=reverse \
+                    --info=inline-right \
+                    --no-hscroll \
+                    --no-scrollbar \
+                    --border=rounded \
+                    --border-label=" Select items to remove " \
+                    --border-label-pos=3 \
+                    --padding="0,1" \
+                    --prompt="Filter > " \
+                    --pointer="▸" \
+                    --marker="✓ " \
+                    --preview-window="right,60%,${fzf_wrap},border-left,<38(down,6,${fzf_wrap},border-top)" \
+                    --preview="$fzf_preview" \
+                    --bind="tab:toggle+down+change-header(),shift-tab:toggle+up+change-header(),ctrl-a:toggle-all+change-header(),double-click:ignore,enter:transform:[ \"\${FZF_SELECT_COUNT:-0}\" -gt 0 ] && echo accept || echo 'change-header(Select an item with Tab first)'" \
+                    --color="pointer:39,marker:82,prompt:51,hl:214,hl+:214,header:214,info:240,border:237,label:39,separator:237,gutter:237") || selector_status=$?
+            if [[ $selector_status -eq 130 ]]; then
+                # The selector was cancelled with Esc or Ctrl-C.
+                return 1
+            elif [[ $selector_status -ne 0 ]]; then
+                # Any other failure (e.g. incompatible fzf build) falls back to gum.
+                use_fzf=false
+                fzf_fallback_warning="fzf selector failed (exit $selector_status); falling back to gum"
+                continue
+            fi
+        else
+            if ! selected_items=$(printf '%s\n' "${display_items[@]}" | \
+                GUM_FILTER_SELECTED='' gum filter \
+                    --limit 0 \
+                    --no-limit \
+                    --indicator " ▸" \
+                    --selected-prefix " ✓ " \
+                    --unselected-prefix "   " \
+                    --placeholder "Type to filter..." \
+                    --header "Select items to remove:" \
+                    --height 15); then
+                # The selector was cancelled.
+                return 1
+            fi
         fi
         
         # Check if no items selected
@@ -1591,6 +1716,9 @@ enhanced_select_packages() {
     local selected_npmclis=()
 
     while IFS= read -r selected_item; do
+        if [[ "$use_fzf" == true ]]; then
+            selected_item="${selected_item%%$'\t'*}"
+        fi
         # Match the complete display row so equal names in different categories
         # (such as a pacman package and CLI wrapper) stay distinct.
         local clean_item

@@ -1,6 +1,6 @@
 # Contributor and agent guidance
 
-Omarchy Cleaner is a self-contained Bash script using gum for its terminal interface. Runtime code lives in `omarchy-cleaner.sh`; isolated tests and pinned upstream fixtures live in `tests/`. Read [README.md](README.md) for usage and current coverage, and [4.5 compatibility](docs/v4.5.0-compatibility.md) for previous guest validation.
+Omarchy Cleaner is a self-contained Bash script using `fzf` (≥ 0.46.0, with `gum filter` fallback) for interactive item selection with live description previews, and `gum` for all other terminal output and prompts. Runtime code lives in `omarchy-cleaner.sh`; isolated tests and pinned upstream fixtures live in `tests/`. Read [README.md](README.md) for usage and current coverage, and [4.5 compatibility](docs/v4.5.0-compatibility.md) for previous guest validation.
 
 ## Code map
 
@@ -8,7 +8,7 @@ Omarchy Cleaner is a self-contained Bash script using gum for its terminal inter
 | --- | --- |
 | Catalogues | `DEFAULT_APPS`, `DEFAULT_WEBAPPS`, `DEFAULT_TUIS`, `DEFAULT_NPM_CLIS` |
 | Detection | `is_package_installed`, `is_webapp_installed`, `is_npm_cli_installed`, `get_installed_*` |
-| Selection | `parse_sections`, `enhanced_select_packages`; exact display-row mapping to newline-delimited `SELECTED_*` globals |
+| Selection | `parse_sections`, `fzf_version_at_least`, `fzf_version_supported`, `use_fzf_selector`, `enhanced_select_packages`; `fzf` preview picker (`OMARCHY_CLEANER_SELECTOR=gum` or < 0.46.0 falls back to `gum filter`), exact display-row mapping to newline-delimited `SELECTED_*` globals |
 | Descriptions | `load_package_descriptions`, `curated_description_for`, `print_confirmation_items`, `print_mise_default_tools` |
 | Package plan | `preview_package_removal`, `find_blocked_packages`; `PLANNED_PACKAGES` records the complete recursive removal set |
 | CLI group | `get_mise_default_tools`, `mise_defaults_state`, `plan_mise_defaults`, `remove_mise_defaults` |
@@ -84,7 +84,7 @@ Read `.local/omarchy-vm.md` for private access and recovery details. If it or VM
 ## Style and repository rules
 
 - Use plain Bash, four-space indentation, `snake_case` functions, and quoted variables. Do not add strict mode without auditing existing nonzero-exit and empty-array control flow.
-- Use gum for user-facing output and retain the existing palette: 39/51 blue/cyan, 82 green, 214 orange, 196 red. Keep the banner identical in `main` and `show_main_header`.
+- Use `fzf` (≥ 0.46.0, with `SHELL="$BASH" BASH_ENV='' FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE=''`) for interactive item selection and `gum` for all other user-facing output and the selector fallback. Retain the existing palette: 39/51 blue/cyan, 82 green, 214 orange, 196 red (plus 237/240 neutral grays). Keep the banner identical in `main` and `show_main_header`.
 - Keep runtime code self-contained. Refresh fixtures deliberately; see [fixture provenance](tests/fixtures/README.md).
 - Commit and push only when asked; otherwise leave changes for the maintainer.
 - Use concise commit messages without `Co-Authored-By` or other tool-attribution trailers.

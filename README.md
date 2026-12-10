@@ -16,7 +16,9 @@ To run the stable 3.4.0 release:
 curl -fsSL https://raw.githubusercontent.com/maxart/omarchy-cleaner/v3.4.0/omarchy-cleaner.sh | bash
 ```
 
-Type to filter, press Tab to select items, then Enter to review descriptions and confirm. Nothing is preselected.
+Type to filter, move with ↑↓ to inspect each item's description in the live preview pane, press Tab to select items (or Ctrl-A to invert/select all), then press Enter to confirm. Nothing is preselected.
+
+When `fzf` 0.46.0 or newer is available (standard on Omarchy), Cleaner uses `fzf` for the selection list so descriptions appear live without affecting name search; pressing Enter with nothing selected prompts you to select with Tab first. If `fzf` is missing, older than 0.46.0, fails unexpectedly, or `OMARCHY_CLEANER_SELECTOR=gum` is set, Cleaner falls back to `gum filter` (where descriptions appear on the confirmation screen, and pressing Enter with nothing selected shows a retry prompt).
 
 ## Compatibility
 
@@ -64,7 +66,7 @@ shellcheck omarchy-cleaner.sh
 python3 -m unittest discover -s tests -v
 ```
 
-Tests use temporary homes and stubbed removal commands. GitHub Actions runs these checks; real-gum selector tests run when `gum` is available. Runtime changes also require the [disposable VM workflow](skills/omarchy-vm-testing/SKILL.md).
+Tests use temporary homes and stubbed removal commands. GitHub Actions runs these checks; real-`fzf` (pinned at the minimum 0.46.0) and real-`gum` selector tests run when `fzf`/`gum` are available (or set via `CLEANER_TEST_FZF` / `CLEANER_TEST_GUM`). Runtime changes also require the [disposable VM workflow](skills/omarchy-vm-testing/SKILL.md).
 
 See [contributor guidance](AGENTS.md), [fixture provenance](tests/fixtures/README.md), and [description sources](docs/item-descriptions.md).
 

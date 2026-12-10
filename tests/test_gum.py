@@ -46,6 +46,7 @@ class GumTests(unittest.TestCase):
                                  stdin=slave, stdout=slave, stderr=slave,
                                  preexec_fn=terminal_session,
                                  env={**self.fixture.env, 'TERM': 'xterm-256color',
+                                      'OMARCHY_CLEANER_SELECTOR': 'gum',
                                       'GUM_FILTER_SELECTED': inherited_selection})
         os.close(slave)
 

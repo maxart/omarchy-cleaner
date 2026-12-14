@@ -33,11 +33,7 @@ class SelectorFixture(unittest.TestCase):
         stub.unlink(missing_ok=True)
         stub.symlink_to(Path(path).resolve())
 
-    def select_item(self, query, inherited_selection='', preview=None, width=80):
-        if preview:
-            self.use_binary('fzf', FZF)
-        else:
-            self.use_binary('gum', GUM)
+    def terminal(self, code, env, width=80):
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 35, width, 0, 0))
@@ -46,22 +42,6 @@ class SelectorFixture(unittest.TestCase):
             os.setsid()
             fcntl.ioctl(0, termios.TIOCSCTTY, 0)
 
-        code = ('source "$1"; enhanced_select_packages docker docker-buildx opencode '
-                '--webapps-- Docker "Google Photos" --npmclis-- codex opencode; '
-                'printf "RESULT<%s>|<%s>|<%s>\\n" '
-                '"$SELECTED_PACKAGES" "$SELECTED_WEBAPPS" "$SELECTED_NPMCLIS"')
-        env = {**self.fixture.env, 'TERM': 'xterm-256color', 'GUM_FILTER_SELECTED': inherited_selection}
-        if preview:
-            env.pop('OMARCHY_CLEANER_SELECTOR')
-            options = self.fixture.root / 'fzf-options'
-            options.write_text('--filter=opencode\n')
-            env['FZF_DEFAULT_OPTS_FILE'] = str(options)
-            env.update(SHELL='/bin/false', FZF_DEFAULT_OPTS='--filter=docker',
-                       INSTALLED_PACKAGES='docker docker-buildx opencode',
-                       STUB_PACKAGE_DESCRIPTIONS=json.dumps({
-                           'docker': "Container's $HOME %s",
-                           'docker-buildx': 'Docker Docker Docker',
-                       }))
         child = subprocess.Popen(['bash', '-c', code, 'test', str(fixtures.SCRIPT)],
                                  stdin=slave, stdout=slave, stderr=slave,
                                  preexec_fn=terminal_session,
@@ -97,6 +77,32 @@ class SelectorFixture(unittest.TestCase):
                             os.write(master, reply)
             self.assertIn(needle, output, output.decode(errors='replace'))
 
+            return output.decode(errors='replace')
+
+        return master, child, read_until
+
+    def select_item(self, query, inherited_selection='', preview=None, width=80):
+        if preview:
+            self.use_binary('fzf', FZF)
+        else:
+            self.use_binary('gum', GUM)
+        code = ('source "$1"; enhanced_select_packages docker docker-buildx opencode '
+                '--webapps-- Docker "Google Photos" --npmclis-- codex opencode; '
+                'printf "RESULT<%s>|<%s>|<%s>\\n" '
+                '"$SELECTED_PACKAGES" "$SELECTED_WEBAPPS" "$SELECTED_NPMCLIS"')
+        env = {**self.fixture.env, 'TERM': 'xterm-256color', 'GUM_FILTER_SELECTED': inherited_selection}
+        if preview:
+            env.pop('OMARCHY_CLEANER_SELECTOR')
+            options = self.fixture.root / 'fzf-options'
+            options.write_text('--filter=opencode\n')
+            env['FZF_DEFAULT_OPTS_FILE'] = str(options)
+            env.update(SHELL='/bin/false', FZF_DEFAULT_OPTS='--filter=docker',
+                       INSTALLED_PACKAGES='docker docker-buildx opencode',
+                       STUB_PACKAGE_DESCRIPTIONS=json.dumps({
+                           'docker': "Container's $HOME %s",
+                           'docker-buildx': 'Docker Docker Docker',
+                       }))
+        master, child, read_until = self.terminal(code, env, width)
         if preview:
             read_until(b"Container's $HOME %s")
             os.write(master, b'\r')
@@ -112,12 +118,12 @@ class SelectorFixture(unittest.TestCase):
         os.write(master, b'\t')
         time.sleep(0.2)
         os.write(master, b'\r')
-        read_until(b'RESULT<')
+        output = read_until(b'RESULT<')
         self.assertEqual(child.wait(timeout=5), 0)
         self.assertFalse(self.fixture.calls('sudo'))
         self.assertEqual(self.fixture.calls('pacman'),
                          [['pacman', '-Qi', '--', 'docker', 'docker-buildx', 'opencode']] if preview else [])
-        return output.decode(errors='replace')
+        return output
 
 
 class PreviewTests(SelectorFixture):
@@ -139,6 +145,18 @@ class PreviewTests(SelectorFixture):
 
 @unittest.skipUnless(GUM, 'gum missing')
 class GumTests(SelectorFixture):
+    def test_confirmation_waits_past_inherited_timeout_and_enter_declines(self):
+        self.use_binary('gum', GUM)
+        env = {**self.fixture.env, 'TERM': 'xterm-256color', 'GUM_CONFIRM_TIMEOUT': '100ms'}
+        for key, expected in [(b'\r', 1), (b'y', 0)]:
+            with self.subTest(key=key):
+                master, child, read_until = self.terminal('source "$1"; confirm_action "Continue?"', env)
+                read_until(b'Yes')
+                time.sleep(0.4)
+                self.assertIsNone(child.poll(), 'Gum answered without user input')
+                os.write(master, key)
+                self.assertEqual(child.wait(timeout=5), expected)
+
     def test_exact_docker_name_is_focused_without_inherited_preselection(self):
         output = self.select_item('📦 docker', inherited_selection='*')
         self.assertIn('RESULT<docker>|<>|<>', output)

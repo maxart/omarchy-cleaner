@@ -4,7 +4,7 @@ Confirmation shows a short functional description for each item. Packages use pa
 
 The fzf picker queries descriptions for the offered packages in one call. Each preview is stored in the picker's environment under its original row number. Only that numeric index goes into the preview command. Neither the searchable rows nor the selected values contain description text.
 
-Before confirmation Cleaner queries the complete plan, including additional dependencies. Both queries use `LC_ALL=C` without wrapping. Cleaner strips control characters and gum wraps the confirmation rows to the terminal width.
+Before confirmation Cleaner queries the complete plan, including additional dependencies. Both queries use `LC_ALL=C` without wrapping. Cleaner strips control characters and gum wraps the confirmation rows to the terminal width. If gum fails to render a row or returns a blank row, Cleaner stops before removal.
 
 ## Editing and sources
 

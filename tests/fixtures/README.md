@@ -48,6 +48,8 @@ Shared fixtures preserve these verified equivalences:
 
 The `4.6.0-rc3/` directory mirrors the contents of the three corresponding `bin/omarchy-*` scripts and the Lua files in `default/hypr/bindings/`. All six files are byte-identical at the 4.6.0 tag. The stable tests use these shared files and the stable catalogue. They execute the named removal helpers against temporary user launchers with notifications disabled. The default mise declaration file contains only comments and there is no wrapper installer in `install/user/mise.sh` at this tag.
 
+The [4.6.1 source comparison](https://github.com/omacom/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c) reproduced the 4.6.0 catalogue apart from the commit ID. The same six helper and binding files still match. The new ASUS audio entry in `install/omarchy-other-aarch64.packages` is outside the default lists used by `omarchy-pkg-defaults`. The tests retain the 4.6.0 fixtures.
+
 The `legacy/` directory pins pre-4 (`v1.1.0`–`v3.8.4`) desktops (`applications/*.desktop`), `config/hypr/bindings.conf` revisions, early `bin/omarchy-npx-install` generators, and `bin/omarchy-webapp-remove` / `bin/omarchy-tui-remove` helpers for isolated offline tests in `tests/test_legacy.py`.
 
 ## Refresh fixtures
@@ -55,7 +57,7 @@ The `legacy/` directory pins pre-4 (`v1.1.0`–`v3.8.4`) desktops (`applications
 Use Python 3.11+ to extract a pinned revision from a local Omarchy checkout:
 
 ```bash
-python3 tests/fixtures/extract_catalogue.py your_omarchy_checkout v4.5.0
+python3 tests/fixtures/extract_catalogue.py your_omarchy_checkout v4.6.0
 ```
 
 All five older catalogue entries were reproduced before adding 4.5. Recheck shared-generator equivalence when changing tuples, and refresh snapshots deliberately. Tests must not depend on floating upstream content. The cleaner itself remains self-contained Bash.

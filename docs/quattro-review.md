@@ -1,6 +1,6 @@
 # Historical review: Quattro support
 
-This records the review of [PR #5 at `d268284`](https://github.com/maxart/omarchy-cleaner/tree/d268284cb1fbd5f6fdee3bdff9576943dd9056c3). For current support and live testing, see the [4.5.0 compatibility report](v4.5.0-compatibility.md).
+This records the review of [PR #5 at `d268284`](https://github.com/maxart/omarchy-cleaner/tree/d268284cb1fbd5f6fdee3bdff9576943dd9056c3). For current support and live testing, see the [current compatibility overview](../README.md#compatibility).
 
 ## Findings and fixes
 

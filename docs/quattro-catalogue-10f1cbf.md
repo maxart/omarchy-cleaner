@@ -1,6 +1,6 @@
 # Historical catalogue: Quattro at 10f1cbf
 
-This records the comparison after PR #7 with [Quattro commit `10f1cbf7cfbeb8771697dbd493d2f2562db99d7b`](https://github.com/omacom/omarchy/tree/10f1cbf7cfbeb8771697dbd493d2f2562db99d7b). It describes a development snapshot. For current release support, see the [4.5.0 compatibility report](v4.5.0-compatibility.md).
+This records the comparison after PR #7 with [Quattro commit `10f1cbf7cfbeb8771697dbd493d2f2562db99d7b`](https://github.com/omacom/omarchy/tree/10f1cbf7cfbeb8771697dbd493d2f2562db99d7b). It describes a development snapshot. For current release support, see the [current compatibility overview](../README.md#compatibility).
 
 ## Catalogue changes
 

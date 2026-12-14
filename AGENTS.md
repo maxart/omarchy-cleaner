@@ -1,6 +1,6 @@
 # Contributor and agent guidance
 
-Omarchy Cleaner is a self-contained Bash script using gum for its terminal interface. Runtime code lives in `omarchy-cleaner.sh`; isolated tests and pinned upstream fixtures live in `tests/`. Read [README.md](README.md) for usage and current coverage, and [4.5 compatibility](docs/v4.5.0-compatibility.md) for previous guest validation.
+Omarchy Cleaner is a self-contained Bash script using gum for its terminal interface and optional fzf 0.60+ for live previews. Runtime code lives in `omarchy-cleaner.sh`; isolated tests and pinned upstream fixtures live in `tests/`. See the [README](README.md) for usage and coverage, the [3.5.0 release notes](docs/v3.5.0-release.md) for validation, and the [4.5 compatibility report](docs/v4.5.0-compatibility.md) for earlier guest results.
 
 ## Code map
 
@@ -8,9 +8,10 @@ Omarchy Cleaner is a self-contained Bash script using gum for its terminal inter
 | --- | --- |
 | Catalogues | `DEFAULT_APPS`, `DEFAULT_WEBAPPS`, `DEFAULT_TUIS`, `DEFAULT_NPM_CLIS` |
 | Detection | `is_package_installed`, `is_webapp_installed`, `is_npm_cli_installed`, `get_installed_*` |
-| Selection | `parse_sections`, `enhanced_select_packages`; exact display-row mapping to newline-delimited `SELECTED_*` globals |
+| Selection | `parse_sections`, `enhanced_select_packages`, `select_with_previews` — exact display-row mapping to newline-delimited `SELECTED_*` globals |
 | Descriptions | `load_package_descriptions`, `curated_description_for`, `print_confirmation_items`, `print_mise_default_tools` |
-| Package plan | `preview_package_removal`, `find_blocked_packages`; `PLANNED_PACKAGES` records the complete recursive removal set |
+| Confirmation | `review_style`, `confirm_action` |
+| Package plan | `preview_package_removal`, `find_blocked_packages`, `verify_package_plan` — `PLANNED_PACKAGES` records the complete recursive removal set |
 | CLI group | `get_mise_default_tools`, `mise_defaults_state`, `plan_mise_defaults`, `remove_mise_defaults` |
 | Bindings | `webapp_domains_for`, `app_tokens_for`, `find_bindings_in_file`, `find_app_bindings`, `find_packaged_unbind_keys`, `cleanup_bindings` |
 | Removal | `remove_packages`, `remove_webapps`, `remove_npm_clis`, then successful-item binding cleanup in `remove_items` |
@@ -37,9 +38,9 @@ Use exact package names, desktop basenames, and CLI command names. New webapps n
 
 ## Removal and privilege rules
 
-Nothing is preselected. Require final itemized confirmation before mutation, including every additional dependency pacman plans to remove.
+Reject root execution before scanning. Nothing is preselected. Require final itemized confirmation before mutation, including every additional dependency pacman plans to remove. Abort if a review row fails to render. Both prompts must default to No and ignore inherited gum confirmation timeouts.
 
-Only the package transaction uses sudo. Run `pacman -Rs --print` without root first; keep selected packages required by unselected installed packages. Never remove dependents implicitly to force removal. Unknown preview failures abort all mutations; a changed package plan prevents package removal and its shortcut cleanup. Acquire sudo once and remove eligible packages in one `pacman -Rns` transaction. Do not run the whole cleaner under sudo.
+Only the package transaction uses sudo. Run `pacman -Rs --print` without root first; keep selected packages required by unselected installed packages. Never remove dependents implicitly to force removal. Recheck the entire reviewed package set before and after sudo authentication, including cached credentials. A failed preview or changed plan must abort every category before mutation. Acquire sudo once and remove eligible packages in one `sudo -n pacman -Rns` transaction.
 
 Launcher removal, legacy-wrapper deletion, mise opt-out, and binding edits stay unprivileged. Pass quoted arguments directly to commands, never interpolated `bash -c` code. Recheck ownership before removal; preserve customized wrappers, symlinks, and same-name native desktops. Legacy wrappers require complete known templates. Hermes uses only the upstream read-only `--owns` contract; never invoke installation or runtime-retirement modes.
 
@@ -51,7 +52,7 @@ Do not infer ownership from arbitrary shims or use `disable_tools`, which also b
 
 ## Selection and binding rules
 
-Use `parse_sections` for the combined array: packages, `--webapps--`, then `--npmclis--`. Terminal launchers share the webapp section. Keep selected results newline-delimited and names quoted so spaces survive. Map selected display rows by exact match, preserving category distinctions.
+Use `parse_sections` for the combined array: packages, `--webapps--`, then `--npmclis--`. Terminal launchers share the webapp section. Keep selected results newline-delimited and names quoted so spaces survive. Map selected display rows by exact match, preserving category distinctions. Pass only the numeric row index to the fzf preview command. Keep descriptions out of the search input. Fall back to gum if previews are unavailable, and respect cancellation in either picker.
 
 Prefer personal `bindings.lua`, with legacy `bindings.conf` fallback. Early 1.x kept personal bindings directly in `hyprland.conf`. Packaged defaults live under `${OMARCHY_PATH:-/usr/share/omarchy}/default/hypr/bindings/`. Never edit packaged config or set the global `preinstalls-removed` marker.
 

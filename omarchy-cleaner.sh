@@ -4,7 +4,7 @@
 # Enhanced with gum for a better TUI experience
 
 # Version
-VERSION="3.4.0"
+VERSION="3.5.0"
 
 # Configuration
 # Omarchy migrated Hyprland config from *.conf to *.lua; support whichever the
@@ -1729,6 +1729,25 @@ find_blocked_packages() {
     return 0
 }
 
+# A failed or empty rendering must never lead to a destructive prompt.
+review_style() {
+    local rendered
+    # Capturing the row hides the terminal from gum. Keep the palette on a TTY.
+    if [[ -t 1 && -z "${NO_COLOR:-}" && "${TERM:-}" != dumb ]]; then
+        local -x CLICOLOR_FORCE=1
+    fi
+    if ! rendered=$(gum style "$@") || [[ -z "${rendered//[[:space:]]/}" ]] ||
+        ! printf '%s\n' "$rendered"; then
+        printf '%s\n' "Could not display the complete review. Nothing was removed." >&2
+        return 1
+    fi
+}
+
+# Avoid inherited timeouts and custom labels. Only an explicit Yes opts in.
+confirm_action() {
+    env -u GUM_CONFIRM_TIMEOUT gum confirm --default=false --affirmative=Yes --negative=No "$@"
+}
+
 # Selected packages are listed in their own confirmation section. Show the
 # rest of pacman's plan explicitly, rather than only a generic dependency warning.
 print_additional_package_removals() {
@@ -1742,14 +1761,14 @@ print_additional_package_removals() {
         [[ "$explicit" == false ]] && additional+=("$package")
     done
     [[ ${#additional[@]} -gt 0 ]] || return 0
-    gum style --foreground 214 --bold "Additional dependencies to remove (${#additional[@]}):"
-    print_confirmation_items package "${additional[@]}"
+    review_style --foreground 214 --bold "Additional dependencies to remove (${#additional[@]}):" || return 1
+    print_confirmation_items package "${additional[@]}" || return 1
     echo ""
 }
 
 print_kept_packages() {
     [[ ${#KEPT_PACKAGES[@]} -gt 0 ]] || return 0
-    gum style --foreground 214 --bold "⚠ Kept, needed by other installed packages (${#KEPT_PACKAGES[@]}):"
+    review_style --foreground 214 --bold "⚠ Kept, needed by other installed packages (${#KEPT_PACKAGES[@]}):" || return 1
     local package reason
     local -a needed_by
     for package in "${KEPT_PACKAGES[@]}"; do
@@ -1759,9 +1778,9 @@ print_kept_packages() {
         if [[ ${#needed_by[@]} -gt 3 ]]; then
             reason+=" and $((${#needed_by[@]} - 3)) more"
         fi
-        gum style --foreground 240 "   • $package (required by $reason)"
+        review_style --foreground 240 "   • $package (required by $reason)" || return 1
     done
-    gum style --foreground 240 --italic "To remove one, also select the packages that need it."
+    review_style --foreground 240 --italic "To remove one, also select the packages that need it." || return 1
     echo ""
 }
 
@@ -1771,7 +1790,7 @@ print_confirmation_items() {
     local type="$1"
     shift
     local name label description columns
-    columns=$(terminal_columns)
+    columns=$(terminal_columns) || return 1
     for name in "$@"; do
         label="$name"
         if [[ "$type" == webapp ]]; then
@@ -1782,9 +1801,9 @@ print_confirmation_items() {
                 label="$name (shortcut only)"
             fi
         fi
-        description=$(item_description "$type" "$name")
+        description=$(item_description "$type" "$name") || return 1
         [[ -n "$description" ]] && label+=" — $description"
-        gum style --foreground 214 --width "$columns" "   • $label"
+        review_style --foreground 214 --width "$columns" "   • $label" || return 1
     done
 }
 
@@ -1799,8 +1818,25 @@ print_mise_default_tools() {
         done < <(cli_packages_for "$cli")
     done
     for tool in "${PLANNED_MISE_TOOLS[@]}"; do
-        print_confirmation_items npmcli "${commands[$tool]:-$tool}"
+        print_confirmation_items npmcli "${commands[$tool]:-$tool}" || return 1
     done
+}
+
+# Compare whole sets because pacman's output order can change. A failed
+# verification invalidates the review for the entire mixed selection.
+verify_package_plan() {
+    local expected current
+    if [[ "$PACKAGE_PLAN_READY" != true ]] || ! preview_package_removal "$@" ||
+        ! expected=$(printf '%s\n' "${PLANNED_PACKAGES[@]}" | LC_ALL=C sort -u) ||
+        ! current=$(printf '%s\n' "${PACKAGE_PREVIEW[@]}" | LC_ALL=C sort -u); then
+        gum log --level error "Could not verify the package removal plan. Nothing was removed."
+    elif [[ "$expected" != "$current" ]]; then
+        gum log --level error "The package removal plan changed. Nothing was removed. Run Cleaner again to review it."
+    else
+        return 0
+    fi
+    PACKAGE_PLAN_READY=false
+    return 1
 }
 
 # Packages are removed together so selected dependencies (e.g. docker-buildx
@@ -1810,16 +1846,7 @@ remove_packages() {
     REMOVED_PACKAGES=()
     [[ ${#packages[@]} -gt 0 ]] || return 0
     gum style --foreground 39 --bold "📦 Removing ${#packages[@]} package(s)..."
-    if ! preview_package_removal "${packages[@]}"; then
-        gum log --level error "Could not verify the package removal plan; packages were kept"
-        return "${#packages[@]}"
-    fi
-    if [[ "$PACKAGE_PLAN_READY" == true &&
-        "$(printf '%s\n' "${PLANNED_PACKAGES[@]}" | sort -u)" != \
-        "$(printf '%s\n' "${PACKAGE_PREVIEW[@]}" | sort -u)" ]]; then
-        gum log --level error "The package removal plan changed; packages were kept. Run Cleaner again to review it."
-        return "${#packages[@]}"
-    fi
+    verify_package_plan "${packages[@]}" || return "${#packages[@]}"
     if ! sudo -n true 2>/dev/null; then
         gum style --foreground 214 "🔐 Administrator privileges required for package removal"
         if ! sudo true; then
@@ -1827,8 +1854,11 @@ remove_packages() {
             return "${#packages[@]}"
         fi
     fi
+    # Authentication can take time. Refresh the unprivileged plan even on
+    # a cache hit, then refuse another password wait inside the transaction.
+    verify_package_plan "${packages[@]}" || return "${#packages[@]}"
     if gum spin --spinner dot --show-error --title "Removing selected packages..." -- \
-        sudo pacman -Rns --noconfirm -- "${packages[@]}"; then
+        sudo -n pacman -Rns --noconfirm -- "${packages[@]}"; then
         REMOVED_PACKAGES=("${packages[@]}")
         gum log --level info "✓ Removed: ${packages[*]}"
         return 0
@@ -1951,6 +1981,9 @@ remove_items() {
 
     remove_packages "${pkg_array[@]}"
     failures=$?
+    if [[ $failures -gt 0 && "$PACKAGE_PLAN_READY" != true ]]; then
+        return 2
+    fi
     total_failed=$((total_failed + failures))
     remove_webapps "${webapp_array[@]}"
     failures=$?
@@ -1992,8 +2025,17 @@ remove_items() {
     return "$status"
 }
 
+# Use only Bash builtins before rejecting a privileged invocation.
+require_regular_user() {
+    if [[ "$1" == 0 ]]; then
+        printf '%s\n' "Run Omarchy Cleaner as your normal user, without sudo." >&2
+        return 1
+    fi
+}
+
 # Main function
 main() {
+    require_regular_user "$EUID" || return 1
     clear
     
     # Show ASCII logo
@@ -2132,37 +2174,37 @@ main() {
     if [[ "$selected_items_have_bindings" == true ]]; then
         clear
         
-        gum style \
+        review_style \
             --border double \
             --border-foreground 51 \
             --padding "1 2" \
             --width 60 \
             --align center \
-            "⌨  KEYBOARD SHORTCUTS DETECTED"
+            "⌨  KEYBOARD SHORTCUTS DETECTED" || return 1
         
         echo ""
         
-        gum style \
+        review_style \
             --foreground 51 \
             --bold \
-            "Found $total_bindings keyboard shortcut(s) for the selected items:"
+            "Found $total_bindings keyboard shortcut(s) for the selected items:" || return 1
         
         echo ""
         
         # Show items with bindings
         for pkg in "${packages_array[@]}"; do
             if item_has_bindings "$pkg"; then
-                gum style \
+                review_style \
                     --foreground 214 \
-                    "📦 $pkg"
+                    "📦 $pkg" || return 1
             fi
         done
         
         for webapp in "${webapps_array[@]}"; do
             if item_has_bindings "$webapp"; then
-                gum style \
+                review_style \
                     --foreground 214 \
-                    "🌐 $webapp"
+                    "🌐 $webapp" || return 1
             fi
         done
         
@@ -2170,35 +2212,35 @@ main() {
         
         local bindings_target="${BINDINGS_FILE/#$HOME/\~}"
 
-        gum style \
+        review_style \
             --foreground 51 \
             --italic \
-            "Do you want to remove their keyboard shortcuts from ${bindings_target}?"
+            "Do you want to remove their keyboard shortcuts from ${bindings_target}?" || return 1
         
-        gum style \
+        review_style \
             --foreground 240 \
             --italic \
-            "(A backup will be created before making changes)"
+            "(A backup will be created before making changes)" || return 1
         
         echo ""
         
-        if gum confirm "Remove keyboard shortcuts?"; then
+        if confirm_action "Remove keyboard shortcuts?"; then
             REMOVE_BINDINGS=true
-            gum style \
+            review_style \
                 --foreground 82 \
-                "✓ Keyboard shortcuts will be removed"
+                "✓ Keyboard shortcuts will be removed" || return 1
         else
             REMOVE_BINDINGS=false
-            gum style \
+            review_style \
                 --foreground 214 \
-                "✓ Keyboard shortcuts will be kept"
+                "✓ Keyboard shortcuts will be kept" || return 1
         fi
         
         echo ""
-        gum style \
+        review_style \
             --foreground 240 \
             --italic \
-            "Press Enter to continue..."
+            "Press Enter to continue..." || return 1
         read -r </dev/tty
     fi
     
@@ -2245,7 +2287,7 @@ main() {
     local total_count=$((${#packages_array[@]} + ${#webapps_array[@]} + ${#npmclis_array[@]}))
     
     # Show confirmation header
-    gum style \
+    review_style \
         --border double \
         --border-foreground 196 \
         --background 52 \
@@ -2255,62 +2297,62 @@ main() {
         --margin "1" \
         --width 60 \
         --align center \
-        "CONFIRMATION REQUIRED"
+        "CONFIRMATION REQUIRED" || return 1
     
     echo ""
     
-    gum style \
+    review_style \
         --bold \
-        "Ready to remove $total_count item(s):"
+        "Ready to remove $total_count item(s):" || return 1
     
     echo ""
     
     # Show packages if any
     if [[ ${#packages_array[@]} -gt 0 ]]; then
-        gum style \
+        review_style \
             --foreground 39 \
             --bold \
-            "📦 Packages (${#packages_array[@]}):"
+            "📦 Packages (${#packages_array[@]}):" || return 1
         
-        print_confirmation_items package "${packages_array[@]}"
+        print_confirmation_items package "${packages_array[@]}" || return 1
         echo ""
-        print_additional_package_removals "${packages_array[@]}"
+        print_additional_package_removals "${packages_array[@]}" || return 1
     fi
-    print_kept_packages
+    print_kept_packages || return 1
     
     # Show webapps if any
     if [[ ${#webapps_array[@]} -gt 0 ]]; then
-        gum style \
+        review_style \
             --foreground 39 \
             --bold \
-            "🌐 Webapps / TUIs (${#webapps_array[@]}):"
+            "🌐 Webapps / TUIs (${#webapps_array[@]}):" || return 1
 
-        print_confirmation_items webapp "${webapps_array[@]}"
+        print_confirmation_items webapp "${webapps_array[@]}" || return 1
         echo ""
     fi
 
     # Show CLI tools if any
     if [[ ${#npmclis_array[@]} -gt 0 ]]; then
-        gum style \
+        review_style \
             --foreground 39 \
             --bold \
-            "⬢ CLI tools (${#npmclis_array[@]}):"
+            "⬢ CLI tools (${#npmclis_array[@]}):" || return 1
 
-        print_confirmation_items npmcli "${npmclis_array[@]}"
+        print_confirmation_items npmcli "${npmclis_array[@]}" || return 1
         if [[ "$MISE_PLAN_READY" == true ]]; then
-            gum style --foreground 214 --bold "Opt out of ALL these Omarchy defaults (including runtimes):"
-            print_mise_default_tools
-            gum style --foreground 214 "Individual lazy defaults cannot be removed separately."
-            gum style --foreground 240 "Personal/project declarations, installed tools and caches are kept."
+            review_style --foreground 214 --bold "Opt out of ALL these Omarchy defaults (including runtimes):" || return 1
+            print_mise_default_tools || return 1
+            review_style --foreground 214 "Individual lazy defaults cannot be removed separately." || return 1
+            review_style --foreground 240 "Personal/project declarations, installed tools and caches are kept." || return 1
         fi
         echo ""
     fi
 
     if [[ ${#packages_array[@]} -gt 0 ]]; then
-        gum style --foreground 240 --italic "Pacman also removes unused dependencies and package backup configs."
+        review_style --foreground 240 --italic "Pacman also removes unused dependencies and package backup configs." || return 1
     fi
     if [[ ${#npmclis_array[@]} -gt 0 ]]; then
-        gum style --foreground 240 --italic "Individual CLI entries delete legacy wrappers only; lazy defaults stay unless the whole group is selected."
+        review_style --foreground 240 --italic "Individual CLI entries delete legacy wrappers only; lazy defaults stay unless the whole group is selected." || return 1
     fi
 
     # Show keyboard shortcuts info if applicable
@@ -2324,10 +2366,10 @@ main() {
         done
         
         if [[ $total_bindings -gt 0 ]]; then
-            gum style \
+            review_style \
                 --foreground 51 \
                 --bold \
-                "⌨  Also removing $total_bindings keyboard shortcut(s)"
+                "⌨  Also removing $total_bindings keyboard shortcut(s)" || return 1
             echo ""
         fi
     fi
@@ -2335,10 +2377,10 @@ main() {
     echo ""
     
     # Show confirmation prompt with integrated warning
-    echo "Proceed with removal? $(gum style --foreground 240 --italic "(This action cannot be undone!)")"
+    review_style --foreground 214 --bold "Proceed with removal? (This action cannot be undone!)" || return 1
     echo ""
     
-    if gum confirm; then
+    if confirm_action; then
         clear
         remove_items "${items_to_remove[@]}"
         local removal_status=$?

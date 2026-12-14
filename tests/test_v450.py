@@ -165,6 +165,15 @@ fi
         self.assertFalse(self.calls('mise'))
         self.assertFalse(list(self.miserc.parent.glob('*.tmp.*')))
 
+    def test_undisplayed_declaration_aborts_opt_out(self):
+        self.defaults()
+        self.packaged.unlink()
+        self.run_bash('main', expected=1, FILTER_SELECTION='⬢ Omarchy default CLI tools (all)',
+                      FAIL_ROW='• node', CONFIRM_RESULT='0')
+        self.assertFalse(any(call[1] == 'confirm' for call in self.calls('gum')))
+        self.assertFalse(self.miserc.exists())
+        self.assertFalse(self.calls('mise'))
+
     def test_future_default_is_included_in_confirmation(self):
         tools = self.defaults()
         with tools.open('a') as f:

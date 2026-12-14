@@ -35,10 +35,18 @@ if name == 'gum':
             picked += [row for row in rows if row == wanted or row.startswith(wanted + ' ')][:1]
         print('\n'.join(picked))
         sys.exit(int(os.environ.get('FILTER_RESULT', '0')))
-    if args[0] == 'confirm': sys.exit(int(os.environ.get('CONFIRM_RESULT', '1')))
+    if args[0] == 'style' and os.environ.get('FAIL_ROW') and os.environ['FAIL_ROW'] in args[-1]:
+        sys.exit(int(os.environ.get('STYLE_RESULT', '1')))
+    if args[0] == 'confirm':
+        if 'GUM_CONFIRM_TIMEOUT' in os.environ:
+            pathlib.Path(os.environ['CALL_LOG'] + '.timeout').touch()
+        sys.exit(int(os.environ.get('CONFIRM_RESULT', '1')))
     print(' '.join(args))
 elif name == 'sudo':
+    if args == ['-n', 'true'] and os.environ.get('SUDO_PROMPT'): sys.exit(1)
     if args[-1] == 'true': sys.exit(int(os.environ.get('SUDO_RESULT', '0')))
+    if args[:2] != ['-n', 'pacman']: sys.exit(99)
+    args = args[1:]
     sys.exit(subprocess.run(args).returncode)
 elif name == 'pacman':
     if args[0] == '-Qi':
@@ -645,13 +653,87 @@ class CleanerTests(unittest.TestCase):
         self.assertTrue(self.bindings.is_symlink())
         self.assertIn('hl.unbind', target.read_text())
 
+    def test_root_refused_before_scanning(self):
+        output = self.run_bash('require_regular_user 0 2>&1 && main', expected=1)
+        self.assertIn('without sudo', output)
+        self.assertFalse(self.log.exists())
+        self.run_bash('require_regular_user 1000')
+        self.run_bash('require_regular_user() { [[ "$1" == "$EUID" ]] && return 1; }; main', expected=1)
+        self.assertFalse(self.log.exists())
+
+    def test_both_prompts_ignore_inherited_timeout_and_default_to_no(self):
+        self.run_bash('main', INSTALLED_PACKAGES='obsidian', FILTER_SELECTION='📦 obsidian',
+                      GUM_CONFIRM_TIMEOUT='1ms')
+        prompts = [call for call in self.calls('gum') if call[1] == 'confirm']
+        self.assertEqual(len(prompts), 2)
+        self.assertFalse(Path(str(self.log) + '.timeout').exists())
+        for call in prompts:
+            self.assertIn('--default=false', call)
+            self.assertIn('--affirmative=Yes', call)
+            self.assertIn('--negative=No', call)
+        self.assertFalse(self.calls('sudo'))
+
+    def test_package_removal_requires_reviewed_plan(self):
+        self.run_bash('remove_packages obsidian', expected=1)
+        self.assertFalse(self.calls('sudo'))
+
+    def test_plan_drift_during_auth_aborts_mixed_selection(self):
+        desktop = self.desktop('Google Photos')
+        original = 'o.bind("K", "Notes", { launch = "obsidian" })\n'
+        self.bindings.write_text(original)
+        output = self.run_bash('main', expected=2, INSTALLED_PACKAGES='obsidian',
+                               FILTER_SELECTION='📦 obsidian\n🌐 Google Photos', CONFIRM_RESULT='0',
+                               SUDO_PROMPT='1', STUB_PLAN_SEQUENCE=json.dumps(
+                                   [['obsidian'], ['obsidian'], ['obsidian', 'electron']]))
+        self.assertIn('package removal plan changed', output)
+        events = [row[:2] for row in map(json.loads, self.log.read_text().splitlines())
+                  if row[0] == 'sudo' or row[:2] == ['pacman', '-Rs']]
+        self.assertEqual(events, [['pacman', '-Rs'], ['pacman', '-Rs'], ['sudo', '-n'],
+                                  ['sudo', 'true'], ['pacman', '-Rs']])
+        self.assertFalse(self.calls('omarchy-webapp-remove'))
+        self.assertTrue(desktop.exists())
+        self.assertEqual(self.bindings.read_text(), original)
+
+    def test_incomplete_recheck_with_cached_credentials_keeps_everything(self):
+        self.packaged.unlink()
+        desktop = self.desktop('Google Photos')
+        self.run_bash('main', expected=2, INSTALLED_PACKAGES='obsidian',
+                      FILTER_SELECTION='📦 obsidian\n🌐 Google Photos', CONFIRM_RESULT='0',
+                      STUB_PLAN_SEQUENCE=json.dumps([['obsidian'], ['obsidian'], []]))
+        self.assertEqual(self.calls('sudo'), [['sudo', '-n', 'true']])
+        self.assertTrue(desktop.exists())
+
+    def test_review_errors_abort_before_consent_or_any_removal(self):
+        self.packaged.unlink()
+        desktop = self.desktop('Google Photos')
+        stub = self.install_mise()
+        for row, status in [('• obsidian', '1'), ('• electron', '1'), ('• Google Photos', '1'),
+                            ('• codex', '1'), ('• electron', '0'), ('Proceed with removal?', '1')]:
+            with self.subTest(row=row, status=status):
+                self.log.unlink(missing_ok=True)
+                self.run_bash('main', expected=1, INSTALLED_PACKAGES='obsidian electron',
+                              FILTER_SELECTION='📦 obsidian\n🌐 Google Photos\n⬢ codex',
+                              STUB_EXTRA_DEPENDENCIES='electron', FAIL_ROW=row,
+                              STYLE_RESULT=status, CONFIRM_RESULT='0')
+                self.assertFalse(any(call[1] == 'confirm' for call in self.calls('gum')))
+                self.assertFalse(self.calls('sudo'))
+                self.assertTrue(desktop.exists() and stub.exists())
+
+    def test_shortcut_review_error_aborts_before_consent(self):
+        self.run_bash('main', expected=1, INSTALLED_PACKAGES='obsidian', FILTER_SELECTION='📦 obsidian',
+                      FAIL_ROW='KEYBOARD SHORTCUTS DETECTED', CONFIRM_RESULT='0')
+        self.assertFalse(any(call[1] == 'confirm' for call in self.calls('gum')))
+        self.assertFalse(self.calls('sudo'))
+
     def test_packages_are_one_transaction(self):
-        self.run_bash('remove_packages docker docker-buildx docker-compose')
+        self.run_bash('find_blocked_packages docker docker-buildx docker-compose && '
+                      'remove_packages docker docker-buildx docker-compose')
+        self.assertEqual(self.calls('sudo')[-1][:4], ['sudo', '-n', 'pacman', '-Rns'])
         self.assertEqual([call for call in self.calls('pacman') if call[1] == '-Rns'],
                          [['pacman', '-Rns', '--noconfirm', '--', 'docker', 'docker-buildx', 'docker-compose']])
 
     def test_sudo_failure_counts_every_package(self):
-        output = self.run_bash('REMOVE_BINDINGS=true; remove_items obsidian omawrite', expected=2, SUDO_RESULT='1')
+        output = self.run_bash('find_blocked_packages obsidian omawrite && REMOVE_BINDINGS=true remove_items obsidian omawrite', expected=2, SUDO_RESULT='1')
         self.assertIn('❌ FAILED', output)
         self.assertEqual(self.bindings.read_text(), '')
         self.assertFalse([call for call in self.calls('pacman') if call[1] == '-Rns'])
@@ -659,13 +741,13 @@ class CleanerTests(unittest.TestCase):
     def test_package_failure_keeps_shortcuts(self):
         original = 'o.bind("K", "Obsidian", { launch = "obsidian" })\n'
         self.bindings.write_text(original)
-        self.run_bash('REMOVE_BINDINGS=true; remove_items obsidian', expected=2, PACMAN_RESULT='1')
+        self.run_bash('find_blocked_packages obsidian && REMOVE_BINDINGS=true remove_items obsidian', expected=2, PACMAN_RESULT='1')
         self.assertEqual(self.bindings.read_text(), original)
         self.assertFalse(list(self.bindings.parent.glob('*.backup.*')))
 
     def test_partial_removal_only_cleans_successful_items(self):
         path = self.desktop('Google Photos')
-        output = self.run_bash('REMOVE_BINDINGS=true; remove_items obsidian --webapps-- "Google Photos"',
+        output = self.run_bash('find_blocked_packages obsidian && REMOVE_BINDINGS=true remove_items obsidian --webapps-- "Google Photos"',
                                expected=1, PACMAN_RESULT='1')
         self.assertFalse(path.exists())
         self.assertIn('PARTIAL SUCCESS', output)
@@ -685,7 +767,7 @@ class CleanerTests(unittest.TestCase):
         self.assertIn('Completed 1 of 2 selected removal(s).', output)
         self.assertIn('Not removed (required by other packages): docker', output)
         self.assertFalse([call for call in self.calls('sudo') if '--print' in call], 'dry run needs no root')
-        self.assertEqual(Path(str(self.log) + '.dry-run-locale').read_text(), 'C\nC\nC\n')
+        self.assertEqual(Path(str(self.log) + '.dry-run-locale').read_text(), 'C\nC\nC\nC\n')
 
     def test_packages_needed_by_kept_packages_are_kept_too(self):
         output = self.run_bash(
@@ -762,7 +844,7 @@ class CleanerTests(unittest.TestCase):
         gui = 'o.bind("SUPER + SHIFT + SLASH", "Passwords", { omarchy = "1password" })\n'
         cli = 'o.bind("SUPER + P", "Vault CLI", { tui = "op item list" })\n'
         self.bindings.write_text(gui + cli)
-        self.run_bash('REMOVE_BINDINGS=true; remove_items 1password-cli')
+        self.run_bash('find_blocked_packages 1password-cli && REMOVE_BINDINGS=true remove_items 1password-cli')
         self.assertEqual(self.bindings.read_text(), gui)
         self.assertEqual(next(self.bindings.parent.glob('*.backup.*')).read_text(), gui + cli)
 
@@ -860,7 +942,8 @@ class CleanerTests(unittest.TestCase):
 
     def test_missing_target_in_preview_cannot_authorize_removal(self):
         self.run_bash('find_blocked_packages obsidian', expected=1, STUB_PLAN_OUTPUT='electron')
-        self.run_bash('remove_packages obsidian', expected=1, STUB_PLAN_OUTPUT='electron')
+        self.run_bash('PLANNED_PACKAGES=(obsidian); PACKAGE_PLAN_READY=true; remove_packages obsidian',
+                      expected=1, STUB_PLAN_OUTPUT='electron')
         self.assertFalse(self.calls('sudo'))
 
     def test_preview_warnings_are_not_package_targets(self):
@@ -879,7 +962,7 @@ class CleanerTests(unittest.TestCase):
     def test_shortcut_cleanup_failure_is_not_success(self):
         output = self.run_bash('cp() { return 1; }; REMOVE_BINDINGS=true; remove_items --webapps-- ChatGPT', expected=2)
         self.assertIn('❌ FAILED', output)
-        output = self.run_bash('cp() { return 1; }; REMOVE_BINDINGS=true; remove_items obsidian', expected=1)
+        output = self.run_bash('cp() { return 1; }; find_blocked_packages obsidian && REMOVE_BINDINGS=true remove_items obsidian', expected=1)
         self.assertIn('PARTIAL SUCCESS', output)
         self.assertIn('cleanup could not be completed', output)
 

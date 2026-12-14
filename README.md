@@ -2,27 +2,36 @@
 
 Choose which default [Omarchy](https://github.com/omacom/omarchy) packages, webapps, terminal launchers, and CLI tools to remove through an interactive terminal menu.
 
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="media/omarchy-cleaner-3.5.png">
+  <img src="media/omarchy-cleaner-3.5.gif" alt="Omarchy Cleaner previews Google Photos, keeps its shortcut, and shows the selected package, webapp and two additional dependencies with No highlighted.">
+</picture>
+
+[View a still screenshot](media/omarchy-cleaner-3.5.png) · [What's new in 3.5.0](docs/v3.5.0-release.md)
+
 ## Run
 
-To run this checkout, open an Omarchy terminal as your normal user and run:
+Download `omarchy-cleaner.sh` and `omarchy-cleaner.sh.sha256` from the [latest stable release](https://github.com/maxart/omarchy-cleaner/releases/latest). In that directory, verify the download and run Cleaner as your normal user in an Omarchy terminal.
+
+```bash
+sha256sum -c omarchy-cleaner.sh.sha256 && bash omarchy-cleaner.sh
+```
+
+From a source checkout, run the script directly.
 
 ```bash
 ./omarchy-cleaner.sh
 ```
 
-To run the stable 3.4.0 release:
+1. Type to filter by name and move with **↑** and **↓**. With fzf 0.60 or newer, Cleaner 3.5 shows a description beside the list or below it in narrow terminals.
+2. Press **Tab** to select or deselect items, then **Enter** to review them. Nothing is preselected. A ⌨ marks items with optional shortcut cleanup.
+3. Check the list, including any extra dependencies. In 3.5, both shortcut cleanup and final removal default to **No**. Choose **Yes** or press **y** to approve each action. Press **Esc** at the final prompt to cancel everything.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/maxart/omarchy-cleaner/v3.4.0/omarchy-cleaner.sh | bash
-```
-
-Type to filter, move with ↑ and ↓, and press Tab to select or deselect items. Enter opens the review. Nothing is preselected, and removal requires a separate confirmation.
-
-In this checkout, fzf 0.60 or newer shows a description of the highlighted item beside the list or below it in a narrow terminal. Search still uses the original item labels. To use the classic picker, run `OMARCHY_CLEANER_SELECTOR=gum ./omarchy-cleaner.sh`. Cleaner also falls back to gum if the preview picker is unavailable. In the classic picker and the 3.4.0 release, descriptions appear at review.
+Cleaner uses gum for prompts and falls back to its classic picker when live previews are unavailable. To use it explicitly, run `OMARCHY_CLEANER_SELECTOR=gum ./omarchy-cleaner.sh`. The classic picker shows descriptions at review.
 
 ## Compatibility
 
-Cleaner checks what is installed, including on machines upgraded across releases. The source audit covers 79 upstream tags from 1.1.0 through [4.6.0](https://github.com/omacom/omarchy/tree/1b37ae97a9c2f52ed8ad156182f6b6505175d10e).
+Cleaner checks what is installed, including on machines upgraded across releases. The source audit covers releases from 1.1.0 through [4.6.0](https://github.com/omacom/omarchy/tree/1b37ae97a9c2f52ed8ad156182f6b6505175d10e).
 
 The [4.6.1 source comparison](https://github.com/omacom/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c) found the same catalogue, launcher removal helpers, and application shortcuts as 4.6.0. Live testing remains on 4.6.0.
 
@@ -33,18 +42,20 @@ The [4.6.1 source comparison](https://github.com/omacom/omarchy/tree/9cf54d39682
 | 4.0 and 4.5 | Lua shortcuts, individual legacy wrappers, and the opt-out for the complete 4.5 mise tool set. |
 | 4.6.0 and its RCs | Package-based CLI tools, an empty mise declaration file, terminal launchers, and both global and China webapp shortcuts. |
 
-Cleaner 3.4.0 passed all 118 regression tests on the host and in an x86_64 global-edition VM upgraded from Omarchy 4.6.0-rc3 to the signed 4.6.0-1 Omarchy and settings packages. Through the piped entry point, cancelling at selection or final confirmation preserved the package inventory, launchers, and bindings. Selecting `fantasi` removed only that package. Removing Activity Monitor kept `btop`, and removing ChatGPT backed up the original bindings and removed its active shortcut. Switching the same guest to China bindings restored DeepSeek on that key. The Secure Boot package stayed installed throughout.
+Cleaner 3.5.0 passed all 130 regression tests on the host and in an x86_64 global-edition Omarchy 4.6.0-1 VM. In live checks, cancelling before removal or declining sudo for a package-only selection preserved packages, launchers and bindings. Removing `fantasi` changed only that package. Removing Activity Monitor kept `btop`. Removing ChatGPT with shortcut cleanup created an exact backup and disabled its shortcut in Hyprland. Grok's shortcut stayed active.
 
 Earlier releases are covered by pinned fixtures. Cleaner 3.4.0-rc.1 also had live checks on a fresh 4.6.0-rc3 installation, and Cleaner 3.3 had live checks on 4.5.0 and 4.0.6. See the [previous guest results](docs/v4.5.0-compatibility.md) and [fixture revisions](tests/fixtures/README.md).
 
 ## What removal does
 
-- **Packages:** previews the complete removal, keeps packages still required by other installed packages, then runs one `pacman -Rns` transaction with sudo. This removes unused dependencies and package backup configs too. A failed preview aborts removal; a changed plan keeps packages and their shortcuts. Avoid running another package manager during cleanup.
-- **Webapps and terminal launchers:** uses Omarchy's named removal helper when available. On early 1.x installations without that command, Cleaner removes only the verified desktop file and leaves its icon. It uses the same fallback for multiword names on 2.0.0, whose helper splits those names. Items labelled **shortcut only** require shortcut-cleanup consent.
-- **Individual CLI entries:** deletes recognized legacy wrappers in `~/.local/bin`. Customized files and symlinks stay.
-- **Omarchy default CLI tools (all):** appears when the upstream helper reports active declarations. It opts out of the entire 4.5 default mise tool set, **including Node.js and uv**. Confirmation lists every tool. Individual lazy defaults cannot be removed separately. Installed tools, caches, personal/project declarations, and unselected legacy wrappers stay.
+- **Packages** — Cleaner previews the complete removal and keeps packages required by other installed packages. It checks the plan before and after sudo authentication. If a plan check fails or the list changes, Cleaner stops the whole selection. One `pacman -Rns` transaction removes the approved packages, unused dependencies and package backup configs. Avoid running another package manager during cleanup because the last check and the transaction are separate.
+- **Webapps and terminal launchers** — Cleaner uses Omarchy's named removal helper when available. On early 1.x installations without that command, Cleaner removes only the verified desktop file and leaves its icon. It uses the same fallback for multiword names on 2.0.0, whose helper splits those names. Items labelled **shortcut only** require shortcut-cleanup consent.
+- **Individual CLI entries** — Cleaner deletes recognized legacy wrappers in `~/.local/bin`. Customized files and symlinks stay.
+- **Omarchy default CLI tools (all)** — This group appears when the upstream helper reports active declarations. It opts out of the entire 4.5 default mise tool set, **including Node.js and uv**. Confirmation lists every tool. Individual lazy defaults cannot be removed separately. Installed tools, caches, personal/project declarations, and unselected legacy wrappers stay.
 
 On 4.6.0, the new x86_64 Secure Boot package stays commented out. Fantasi and FlowTunes are package choices. Pi and Playwright CLI also appear as packages when installed that way. The empty 4.6 mise file produces no group entry. Regional webapps and the Activity Monitor and Herdr terminal launchers appear when detected. Removing a launcher keeps the underlying program.
+
+Once removal starts, a failure in one category can leave other selected items removed. Check the summary for partial results.
 
 Optional shortcut cleanup backs up your bindings, removes supported literal bindings, and disables packaged shortcuts before your personal overrides. It runs only for successful removals. On 4.6, Cleaner scopes new regional unbinds to the active edition. If you upgrade with an older unconditional `hl.unbind`, it still applies in both editions. Review it in your personal bindings if a regional shortcut is missing.
 
@@ -60,7 +71,7 @@ Architecture-specific packages are grouped in a commented section. Some provide 
 
 ## Development
 
-Run the isolated checks:
+Run these checks from the project directory.
 
 ```bash
 bash -n omarchy-cleaner.sh

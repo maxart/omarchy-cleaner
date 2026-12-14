@@ -1422,13 +1422,47 @@ cleanup_bindings() {
     gum log --level info "✓ Cleaned up keyboard shortcuts"
 }
 
-# Enhanced selection menu using gum with integrated keyboard toggle
+# Run in a command substitution so preview data is local to this picker.
+# Only fzf's numeric input index enters the preview command. The displayed
+# rows are also the entire search input and the exact values returned.
+select_with_previews() {
+    local -n rows="$1" item_names="$2" kinds="$3"
+    local -x FZF_DEFAULT_OPTS='' FZF_DEFAULT_OPTS_FILE='' BASH_ENV=''
+    local version index title description preview
+    local hint="Tab select   Enter review   Esc cancel"
+    version=$(command fzf --version 2>/dev/null) || return 2
+    [[ "$version" =~ ^([0-9]+)\.([0-9]+)\. ]] || return 2
+    (( 10#${BASH_REMATCH[1]} > 0 || 10#${BASH_REMATCH[2]} >= 60 )) || return 2
+
+    load_package_descriptions "${PARSED_PACKAGES[@]}"
+    for index in "${!rows[@]}"; do
+        title=$(clean_description "${rows[index]}")
+        description=$(item_description "${kinds[index]}" "${item_names[index]}")
+        printf -v preview '\033[1;38;5;39m%s\033[0m\n\n%s' "$title" "${description:-No description available.}"
+        local -x "CLEANER_ITEM_$index=$preview"
+    done
+
+    # Bash -p ignores inherited functions and shell startup files. Enter
+    # must never implicitly select the focused row, even after filtering.
+    # shellcheck disable=SC2016 # fzf supplies the count to its child shell.
+    printf '%s\n' "${rows[@]}" | command fzf --multi --layout=reverse \
+        --height=60% --min-height=14 --border=rounded --prompt='Filter > ' \
+        --header="$hint" \
+        --color='prompt:51,pointer:39,marker:82,hl:214,hl+:214,header:51' \
+        --with-shell='/bin/bash -p -c' --preview='/usr/bin/printenv CLEANER_ITEM_{n}' \
+        --preview-window='right,50%,wrap,<40(down,6,wrap)' \
+        --bind='double-click:ignore,enter:transform:if [[ $FZF_SELECT_COUNT == [1-9]* ]]; then echo accept; else echo "change-header(Select an item with Tab first)"; fi' \
+        --bind="tab:toggle+down+change-header($hint),shift-tab:toggle+up+change-header($hint)"
+}
+
+# Both selectors use the same display rows and category mapping.
 enhanced_select_packages() {
     local installed_packages=("$@")
     local all_items=()
     local item_types=()
     local display_items=()
     local bindings_found=()
+    local selected_items="" selector_status=""
     
     # Split the combined argument list (packages, --webapps--, --npmclis--) into
     # typed items.
@@ -1530,9 +1564,23 @@ enhanced_select_packages() {
         echo ""
     }
     
-    # App selection interface - no keyboard toggle here anymore
-    while true; do
+    if [[ "${OMARCHY_CLEANER_SELECTOR:-}" != gum ]] && command -v fzf >/dev/null; then
         show_main_header
+        gum style --foreground 51 "Select items to remove (⌨ marks optional shortcut cleanup)"
+        if selected_items=$(select_with_previews display_items all_items item_types); then
+            [[ -n "$selected_items" ]] || return 1
+        else
+            selector_status=$?
+            [[ $selector_status == 130 ]] && return 1
+            selected_items=""
+        fi
+    fi
+
+    while [[ -z "$selected_items" ]]; do
+        show_main_header
+        if [[ -n "$selector_status" ]]; then
+            gum style --foreground 214 "Live preview unavailable. Showing descriptions at review."
+        fi
         
         # Show help text for selection
         gum style \
@@ -1577,12 +1625,7 @@ enhanced_select_packages() {
                 echo "(Non-interactive mode, retrying...)"
                 sleep 1
             fi
-            # Continue loop to try again
-            continue
         fi
-        
-        # Valid selection made, break out of loop
-        break
     done
     
     # Parse selected items back to original names

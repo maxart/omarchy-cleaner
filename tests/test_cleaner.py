@@ -122,7 +122,8 @@ class CleanerTests(unittest.TestCase):
             path = self.bin / name
             path.write_text('#!' + sys.executable + '\n' + STUB)
             path.chmod(0o755)
-        self.env = {**os.environ, 'HOME': str(self.home), 'OMARCHY_PATH': str(self.upstream),
+        self.env = {**os.environ, 'OMARCHY_CLEANER_SELECTOR': 'gum',
+                    'HOME': str(self.home), 'OMARCHY_PATH': str(self.upstream),
                     'OMARCHY_MISE_CONFIG_PATH': str(self.root / 'omarchy-tools.toml'),
                     'PATH': str(self.bin) + ':/usr/bin:/bin', 'CALL_LOG': str(self.log),
                     'LC_ALL': 'C.UTF-8', 'COLUMNS': '100'}
@@ -934,6 +935,32 @@ class CleanerTests(unittest.TestCase):
                                                                     'docker-buildx': 'Docker Docker Docker'}))
         self.assertEqual(rows, ['📦 docker ⌨', '📦 docker-buildx'])
         self.assertFalse([call for call in self.calls('pacman') if '--' in call])
+
+    def test_preview_failure_discards_output_before_gum_retry(self):
+        fake = self.bin / 'fzf'
+        fake.write_text("""#!/bin/bash
+if [[ $1 == --version ]]; then echo "$VERSION_STUB"; exit; fi
+cat >/dev/null
+echo '📦 docker ⌨'
+exit "$EXIT_STUB"
+""")
+        fake.chmod(0o755)
+        for version, status in [('0.59.0', '0'), ('invalid', '0'), ('0.60.0', '2')]:
+            with self.subTest(version=version):
+                result = self.run_bash(
+                    'enhanced_select_packages docker opencode; echo "picked=$SELECTED_PACKAGES"',
+                    OMARCHY_CLEANER_SELECTOR='', VERSION_STUB=version, EXIT_STUB=status,
+                    FILTER_SELECTION='📦 opencode')
+                self.assertIn('Live preview unavailable', result)
+                self.assertIn('picked=opencode', result)
+
+    def test_preview_escape_never_reopens_gum(self):
+        fake = self.bin / 'fzf'
+        fake.write_text('#!/bin/bash\nif [[ $1 == --version ]]; then echo 0.75.0; else exit 130; fi\n')
+        fake.chmod(0o755)
+        self.run_bash('enhanced_select_packages docker', expected=1,
+                      OMARCHY_CLEANER_SELECTOR='', FILTER_RESULT='1')
+        self.assertFalse(any(call[1] == 'filter' for call in self.calls('gum')))
 
     def test_selector_ignores_inherited_preselection(self):
         self.filter_rows(GUM_FILTER_SELECTED='*')

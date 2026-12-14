@@ -1,8 +1,10 @@
 """Real selector checks; package commands and HOME remain isolated fixtures."""
 import fcntl
+import json
 import os
 from pathlib import Path
 import pty
+import re
 import select
 import shutil
 import signal
@@ -16,23 +18,29 @@ import test_cleaner as fixtures
 
 
 GUM = os.environ.get('CLEANER_TEST_GUM') or shutil.which('gum')
+FZF = os.environ.get('CLEANER_TEST_FZF') or shutil.which('fzf')
 
 
-@unittest.skipUnless(GUM, 'install gum or set CLEANER_TEST_GUM for real selector checks')
-class GumTests(unittest.TestCase):
+class SelectorFixture(unittest.TestCase):
     def setUp(self):
         self.fixture = fixtures.CleanerTests()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
         self.fixture.desktop('Google Photos')
-        stub = self.fixture.bin / 'gum'
-        stub.unlink()
-        stub.symlink_to(Path(GUM).resolve())
 
-    def select_item(self, query, inherited_selection=''):
+    def use_binary(self, name, path):
+        stub = self.fixture.bin / name
+        stub.unlink(missing_ok=True)
+        stub.symlink_to(Path(path).resolve())
+
+    def select_item(self, query, inherited_selection='', preview=None, width=80):
+        if preview:
+            self.use_binary('fzf', FZF)
+        else:
+            self.use_binary('gum', GUM)
         master, slave = pty.openpty()
         self.addCleanup(os.close, master)
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 50, 80, 0, 0))
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack('HHHH', 35, width, 0, 0))
 
         def terminal_session():
             os.setsid()
@@ -42,11 +50,22 @@ class GumTests(unittest.TestCase):
                 '--webapps-- Docker "Google Photos" --npmclis-- codex opencode; '
                 'printf "RESULT<%s>|<%s>|<%s>\\n" '
                 '"$SELECTED_PACKAGES" "$SELECTED_WEBAPPS" "$SELECTED_NPMCLIS"')
+        env = {**self.fixture.env, 'TERM': 'xterm-256color', 'GUM_FILTER_SELECTED': inherited_selection}
+        if preview:
+            env.pop('OMARCHY_CLEANER_SELECTOR')
+            options = self.fixture.root / 'fzf-options'
+            options.write_text('--filter=opencode\n')
+            env['FZF_DEFAULT_OPTS_FILE'] = str(options)
+            env.update(SHELL='/bin/false', FZF_DEFAULT_OPTS='--filter=docker',
+                       INSTALLED_PACKAGES='docker docker-buildx opencode',
+                       STUB_PACKAGE_DESCRIPTIONS=json.dumps({
+                           'docker': "Container's $HOME %s",
+                           'docker-buildx': 'Docker Docker Docker',
+                       }))
         child = subprocess.Popen(['bash', '-c', code, 'test', str(fixtures.SCRIPT)],
                                  stdin=slave, stdout=slave, stderr=slave,
                                  preexec_fn=terminal_session,
-                                 env={**self.fixture.env, 'TERM': 'xterm-256color',
-                                      'GUM_FILTER_SELECTED': inherited_selection})
+                                 env=env)
         os.close(slave)
 
         def cleanup():
@@ -78,20 +97,48 @@ class GumTests(unittest.TestCase):
                             os.write(master, reply)
             self.assertIn(needle, output, output.decode(errors='replace'))
 
-        read_until(b'Select items to remove:')
+        if preview:
+            read_until(b"Container's $HOME %s")
+            os.write(master, b'\r')
+            read_until(b'Select an item with Tab first')
+        else:
+            read_until(b'Select items to remove:')
         os.write(master, query.encode())
-        # Let gum finish its asynchronous fuzzy scoring before selecting the
-        # focused row. This exercises ranking, unlike the isolated gum stub.
-        time.sleep(0.5)
+        if preview:
+            read_until(preview)
+        else:
+            # Let gum finish its asynchronous fuzzy scoring before selecting.
+            time.sleep(0.5)
         os.write(master, b'\t')
         time.sleep(0.2)
         os.write(master, b'\r')
         read_until(b'RESULT<')
         self.assertEqual(child.wait(timeout=5), 0)
         self.assertFalse(self.fixture.calls('sudo'))
-        self.assertFalse(self.fixture.calls('pacman'))
+        self.assertEqual(self.fixture.calls('pacman'),
+                         [['pacman', '-Qi', '--', 'docker', 'docker-buildx', 'opencode']] if preview else [])
         return output.decode(errors='replace')
 
+
+class PreviewTests(SelectorFixture):
+    @unittest.skipUnless(FZF, 'fzf missing')
+    def test_live_description_tracks_focus_and_keeps_name_ranking(self):
+        version = subprocess.check_output([FZF, '--version'], text=True,
+                                          env={**os.environ, 'FZF_DEFAULT_OPTS': '', 'FZF_DEFAULT_OPTS_FILE': ''})
+        match = re.match(r'(\d+)\.(\d+)', version)
+        if not match or tuple(map(int, match.groups())) < (0, 60):
+            self.skipTest('requires fzf 0.60+')
+        for query, preview, width, result in [
+                ('📦 docker', b'2/7', 110, 'RESULT<docker>|<>|<>'),
+                ('Google Photos', b'Photo storage, search and editing', 60, 'RESULT<>|<Google Photos>|<>'),
+                ('⬢ opencode', b'Open-source coding agent', 100, 'RESULT<>|<>|<opencode>')]:
+            with self.subTest(query=query):
+                self.fixture.log.unlink(missing_ok=True)
+                self.assertIn(result, self.select_item(query, preview=preview, width=width))
+
+
+@unittest.skipUnless(GUM, 'gum missing')
+class GumTests(SelectorFixture):
     def test_exact_docker_name_is_focused_without_inherited_preselection(self):
         output = self.select_item('📦 docker', inherited_selection='*')
         self.assertIn('RESULT<docker>|<>|<>', output)

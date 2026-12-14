@@ -16,11 +16,15 @@ To run the stable 3.4.0 release:
 curl -fsSL https://raw.githubusercontent.com/maxart/omarchy-cleaner/v3.4.0/omarchy-cleaner.sh | bash
 ```
 
-Type to filter, press Tab to select items, then Enter to review descriptions and confirm. Nothing is preselected.
+Type to filter, move with ↑ and ↓, and press Tab to select or deselect items. Enter opens the review. Nothing is preselected, and removal requires a separate confirmation.
+
+In this checkout, fzf 0.60 or newer shows a description of the highlighted item beside the list or below it in a narrow terminal. Search still uses the original item labels. To use the classic picker, run `OMARCHY_CLEANER_SELECTOR=gum ./omarchy-cleaner.sh`. Cleaner also falls back to gum if the preview picker is unavailable. In the classic picker and the 3.4.0 release, descriptions appear at review.
 
 ## Compatibility
 
 Cleaner checks what is installed, including on machines upgraded across releases. The source audit covers 79 upstream tags from 1.1.0 through [4.6.0](https://github.com/omacom/omarchy/tree/1b37ae97a9c2f52ed8ad156182f6b6505175d10e).
+
+The [4.6.1 source comparison](https://github.com/omacom/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c) found the same catalogue, launcher removal helpers, and application shortcuts as 4.6.0. Live testing remains on 4.6.0.
 
 | Omarchy | What the isolated tests exercise |
 | --- | --- |
@@ -64,7 +68,7 @@ shellcheck omarchy-cleaner.sh
 python3 -m unittest discover -s tests -v
 ```
 
-Tests use temporary homes and stubbed removal commands. GitHub Actions runs these checks; real-gum selector tests run when `gum` is available. Runtime changes also require the [disposable VM workflow](skills/omarchy-vm-testing/SKILL.md).
+Tests use temporary homes and stubbed removal commands. GitHub Actions runs both selectors. Locally the terminal tests use available versions of gum and fzf, or the binaries specified by `CLEANER_TEST_GUM` and `CLEANER_TEST_FZF`. Runtime changes also require the [disposable VM workflow](skills/omarchy-vm-testing/SKILL.md).
 
 See [contributor guidance](AGENTS.md), [fixture provenance](tests/fixtures/README.md), and [description sources](docs/item-descriptions.md).
 

@@ -48,6 +48,13 @@ def extract(repo, revision):
         result['platform_additions'] = additions
     if 'install/omarchy-x86_64-only.packages' in files:
         result['x86_64_only'] = packages('install/omarchy-x86_64-only.packages')
+    # Quattro also excludes Secure Boot on Apple Silicon alone. Read only
+    # literal platform/name pairs from the helper, without running it.
+    if 'bin/omarchy-pkg-defaults' in files:
+        for platform, name in re.findall(
+                r'^\s*if \(platform == "(aarch64-[a-z0-9]+)"\) skip\["([a-z0-9_.+-]+)"\] = 1\s*$',
+                read('bin/omarchy-pkg-defaults'), re.M):
+            result.setdefault('platform_exclusions', {}).setdefault(platform, []).append(name)
     for path in files:
         if path.startswith('applications/') and path.endswith('.desktop'):
             content = read(path)

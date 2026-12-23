@@ -7,7 +7,7 @@ Choose which default [Omarchy](https://github.com/omacom/omarchy) packages, weba
   <img src="media/omarchy-cleaner-3.5.gif" alt="Omarchy Cleaner previews Google Photos, keeps its shortcut, and shows the selected package, webapp and two additional dependencies with No highlighted.">
 </picture>
 
-[View a still screenshot](media/omarchy-cleaner-3.5.png) · [What's new in 3.5.0](docs/v3.5.0-release.md)
+[View a still screenshot](media/omarchy-cleaner-3.5.png) · [What's new in 3.5.1](docs/v3.5.1-release.md)
 
 ## Run
 
@@ -31,20 +31,23 @@ Cleaner uses gum for prompts and falls back to its classic picker when live prev
 
 ## Compatibility
 
-Cleaner checks what is installed, including on machines upgraded across releases. The source audit covers releases from 1.1.0 through [4.6.0](https://github.com/omacom/omarchy/tree/1b37ae97a9c2f52ed8ad156182f6b6505175d10e).
+Cleaner checks what is installed, including on machines upgraded across releases. The source audit covers releases from 1.1.0 through [4.6.2](https://github.com/omacom/omarchy/releases/tag/v4.6.2). All three 4.6 releases share the same default catalogue and application shortcuts.
 
-The [4.6.1 source comparison](https://github.com/omacom/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c) found the same catalogue, launcher removal helpers, and application shortcuts as 4.6.0. Live testing remains on 4.6.0.
+Cleaner 3.5.1 recognizes webapps with a quoted URL from Omarchy’s installer, offers cleanup of Herdr’s launcher shortcut, and skips the conditional Docker shortcut when `lazydocker` is absent.
 
 | Omarchy | What the isolated tests exercise |
 | --- | --- |
 | 1.x and 2.x | Chromium webapp launchers, early terminal launchers, multiword names, and personal shortcuts in `hyprland.conf` or `bindings.conf`. |
 | 3.x | Named removal helpers, legacy npx wrappers, and Hyprland launch-or-focus shortcuts. |
 | 4.0 and 4.5 | Lua shortcuts, individual legacy wrappers, and the opt-out for the complete 4.5 mise tool set. |
-| 4.6.0 and its RCs | Package-based CLI tools, an empty mise declaration file, terminal launchers, and both global and China webapp shortcuts. |
+| 4.6.0–4.6.2 and 4.6.0 RCs | Package-based CLI tools, an empty mise declaration file, named removal helpers, and both global and China launchers and shortcuts. |
+| [Quattro development snapshot](https://github.com/omacom/omarchy/tree/4c19ecce33e99f250604e1a1283c48ef5b0d0b95) | Updated package and platform lists and literal `omarchy-launch-app --` shortcuts. Pinta is still offered when installed. |
 
-Cleaner 3.5.0 passed all 130 regression tests on the host and in an x86_64 global-edition Omarchy 4.6.0-1 VM. In live checks, cancelling before removal or declining sudo for a package-only selection preserved packages, launchers and bindings. Removing `fantasi` changed only that package. Removing Activity Monitor kept `btop`. Removing ChatGPT with shortcut cleanup created an exact backup and disabled its shortcut in Hyprland. Grok's shortcut stayed active.
+All 137 regression tests passed on the host and in x86_64 guests running Omarchy 4.6.0-1, 4.6.1-1 and 4.6.2-1. The patch releases used separate copies of the global 4.6.0 guest with only the signed `omarchy` and `omarchy-settings` packages upgraded. Quattro and ARM coverage is limited to source and fixture checks.
 
-Earlier releases are covered by pinned fixtures. Cleaner 3.4.0-rc.1 also had live checks on a fresh 4.6.0-rc3 installation, and Cleaner 3.3 had live checks on 4.5.0 and 4.0.6. See the [previous guest results](docs/v4.5.0-compatibility.md) and [fixture revisions](tests/fixtures/README.md).
+In live checks, cancellation and sudo refusal left packages, launchers and bindings unchanged. Removing Pinta changed only that package. Removing Herdr’s launcher kept the program and a personal shortcut on the same key. Cleaner also removed an installer-generated Google Photos launcher and made an exact backup of the bindings. After a switch to the China region, removing DeepSeek’s shortcut left Qwen’s active. The ChatGPT and Grok shortcuts were active again after switching back.
+
+For earlier coverage, see the [3.5.0 release notes](docs/v3.5.0-release.md), [previous guest results](docs/v4.5.0-compatibility.md) and [fixture revisions](tests/fixtures/README.md).
 
 ## What removal does
 
@@ -53,11 +56,13 @@ Earlier releases are covered by pinned fixtures. Cleaner 3.4.0-rc.1 also had liv
 - **Individual CLI entries** — Cleaner deletes recognized legacy wrappers in `~/.local/bin`. Customized files and symlinks stay.
 - **Omarchy default CLI tools (all)** — This group appears when the upstream helper reports active declarations. It opts out of the entire 4.5 default mise tool set, **including Node.js and uv**. Confirmation lists every tool. Individual lazy defaults cannot be removed separately. Installed tools, caches, personal/project declarations, and unselected legacy wrappers stay.
 
-On 4.6.0, the new x86_64 Secure Boot package stays commented out. Fantasi and FlowTunes are package choices. Pi and Playwright CLI also appear as packages when installed that way. The empty 4.6 mise file produces no group entry. Regional webapps and the Activity Monitor and Herdr terminal launchers appear when detected. Removing a launcher keeps the underlying program.
+On 4.6, the x86_64 Secure Boot package stays commented out. Fantasi and FlowTunes are package choices. Pi and Playwright CLI also appear as packages when installed that way. The empty 4.6 mise file produces no group entry. Regional webapps and the Activity Monitor and Herdr terminal launchers appear when detected. Removing a launcher keeps the underlying program.
 
 Once removal starts, a failure in one category can leave other selected items removed. Check the summary for partial results.
 
-Optional shortcut cleanup backs up your bindings, removes supported literal bindings, and disables packaged shortcuts before your personal overrides. It runs only for successful removals. On 4.6, Cleaner scopes new regional unbinds to the active edition. If you upgrade with an older unconditional `hl.unbind`, it still applies in both editions. Review it in your personal bindings if a regional shortcut is missing.
+Optional shortcut cleanup backs up your bindings, removes supported literal bindings, and disables packaged shortcuts before your personal overrides. It runs only for successful removals. When a package and a launcher share a shortcut, Cleaner counts it once.
+
+On 4.6, Cleaner scopes new regional unbinds to the active edition. If you upgrade with an older unconditional `hl.unbind`, it still applies in both editions. Review it in your personal bindings if a regional shortcut is missing.
 
 Computed or multiline bindings need manual editing. Cleaner skips packaged shortcut discovery when it cannot safely read the binding switches in `hyprland.lua`. Ambiguous bracket syntax can also cause it to skip personal shortcuts, including shell `[[ ... ]]` expressions in legacy `.conf` files. In those cases a removed app can keep a shortcut.
 

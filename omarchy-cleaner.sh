@@ -4,7 +4,7 @@
 # Enhanced with gum for a better TUI experience
 
 # Version
-VERSION="3.5.0"
+VERSION="3.5.1"
 
 # Configuration
 # Omarchy migrated Hyprland config from *.conf to *.lua; support whichever the
@@ -21,6 +21,7 @@ if [[ -f "$HOME/.config/hypr/hyprland.lua" ]]; then
     BINDINGS_FILE="$HOME/.config/hypr/bindings.lua"
 fi
 REMOVE_BINDINGS=false
+PACKAGED_DOCKER_ENABLED=""
 # Package name -> pacman description, filled by load_package_descriptions.
 declare -A PACKAGE_DESCRIPTIONS=()
 declare -A CONFIRMED_SHORTCUT_ONLY=()
@@ -31,7 +32,8 @@ PLANNED_MISE_TOOLS=()
 MISE_PLAN_READY=false
 
 # App
-# Lists from: https://github.com/omacom/omarchy/tree/v4.6.0/install
+# Lists from: https://github.com/omacom/omarchy/tree/v4.6.2/install
+# Also retain older defaults and cover Quattro 4c19ecc when installed.
 # Apps Omarchy itself offers to drop live in: bin/omarchy-remove-preinstalls
 DEFAULT_APPS=(
     # Packages offered for removal. Floor is Omarchy 4's omarchy-remove-preinstalls
@@ -210,6 +212,7 @@ DEFAULT_APPS=(
     # "omarchy-hyprland-titlebars"
     # "omarchy-power-profiles-daemon"
     # "omarchy-screensaver"
+    # "omarchy-splashd"           # Boot and unlock screen.
     # "omarchy-themes-intros"
     # "omarchy-themes-loops"
     # "omarchy-tiny-background"
@@ -254,6 +257,7 @@ DEFAULT_APPS=(
     # "seatd"
     # "slurp"
     # "socat"
+    # "ssh-tpm-agent"             # Keep if using TPM-backed SSH keys.
     # "starship"
     # "superwhisper-bin"
     # "sushi"
@@ -349,7 +353,7 @@ DEFAULT_APPS=(
     # Architecture/platform additions from Omarchy 4.x (all opt-in).
     # These include boot, firmware, and driver packages: catalogue coverage
     # does not imply safe removal. Keep components required by your hardware.
-    # x86_64-only default on Omarchy 4.6.0.
+    # x86_64 only in 4.6.0–4.6.2. Quattro 4c19ecc excludes only Apple Silicon.
     # "omarchy-boot-secure"      # Keep for Secure Boot management.
 
     # Shared aarch64 defaults.
@@ -381,6 +385,7 @@ DEFAULT_APPS=(
     # "nvidia-open-dkms"
     # "nvidia-utils"
     # "libva-nvidia-driver"
+    # "nvidia-container-toolkit"
 
     # NVIDIA N1x defaults.
     # "linux-omarchy"           # Kernel; retain a working kernel and boot setup.
@@ -388,14 +393,13 @@ DEFAULT_APPS=(
     # "pciutils"
 
     # NVIDIA GB10 defaults (DGX Spark / ASUS Ascent GX10).
-    # "nvidia-container-toolkit"
     # "rdma-core"
     # "nsight-compute"
     # "nsight-systems"
 )
 
 # Webapps
-# List from: https://github.com/omacom/omarchy/tree/v4.6.0/applications
+# List from: https://github.com/omacom/omarchy/tree/v4.6.2/applications
 # (packaged .desktop files copied to ~/.local/share/applications).
 DEFAULT_WEBAPPS=(
     "HEY"
@@ -540,7 +544,15 @@ is_webapp_installed() {
     local suffix="\" --name=\"$name\" --class=\"$name\""
     local unquoted_suffix="\" --name=$name --class=$name"
     case "$entry" in
-        'omarchy-launch-webapp '*) url=${entry#'omarchy-launch-webapp '} ;;
+        'omarchy-launch-webapp '*)
+            url=${entry#'omarchy-launch-webapp '}
+            # The installer quotes its single URL. Shipped desktops omit
+            # the quotes. Reject embedded quotes, escapes and extra arguments
+            # with the same hostname check used for unquoted launchers.
+            if [[ "$url" == \"*\" ]]; then
+                url=${url:1:-1}
+            fi
+            ;;
         "$prefix"*"$suffix") url=${entry#"$prefix"}; url=${url%"$suffix"} ;;
         "$prefix"*"$unquoted_suffix")
             [[ "$name" != *[[:space:]]* ]] || return 1
@@ -557,9 +569,9 @@ is_webapp_installed() {
 url_matches_domains() {
     local url="$1" domains="$2" host domain
     local pattern='^https?://([[:alnum:].-]+)(:[0-9]+)?([/?#][^[:space:]"\\]*)?$'
-    [[ -n "$domains" && "$url" =~ $pattern ]] || return 1
+    [[ -n "$domains" && "${url,,}" =~ $pattern ]] || return 1
     [[ "$url" == *[';|`<>$']* ]] && return 1
-    host=${BASH_REMATCH[1],,}
+    host=${BASH_REMATCH[1]}
     local -a names
     IFS='|' read -ra names <<< "$domains"
     for domain in "${names[@]}"; do
@@ -939,7 +951,8 @@ app_tokens_for() {
         obsidian-bin)   printf '%s\n' obsidian ;;
         opencode)       printf '%s\n' opencode omarchy-launch-opencode ;;
         signal-desktop) printf '%s\n' signal signal-desktop ;;
-        herdr)          printf '%s\n' herdr terminal-herdr ;;
+        Herdr)          printf '%s\n' omarchy-launch-terminal-herdr ;;
+        herdr)          printf '%s\n' herdr omarchy-launch-terminal-herdr ;;
         *)              printf '%s\n' "$1" ;;
     esac
 }
@@ -1103,6 +1116,18 @@ binding_source_lines() {
     ' "$1"
 }
 
+# Match o.cmd_present in Omarchy's Hyprland helpers. It looks for a readable
+# file on PATH, including the current directory for an empty component.
+hypr_command_present() {
+    local directory
+    local -a directories
+    IFS=: read -ra directories <<< "${PATH-/usr/local/bin:/usr/bin}:"
+    for directory in "${directories[@]}"; do
+        [[ -r "${directory:-.}/$1" ]] && return 0
+    done
+    return 1
+}
+
 # Match only complete, single-line bindings; never evaluate the user's config.
 find_bindings_in_file() {
     local app_name="${1,,}"
@@ -1130,11 +1155,26 @@ find_bindings_in_file() {
     local legacy='^[[:space:]]*bind[[:space:]]*=[^,]*,[^,]*,[[:space:]]*exec[[:space:]]*,[[:space:]]*(.*)$'
     local described='^[[:space:]]*bindd[[:space:]]*=[^,]*,[^,]*,[^,]*,[[:space:]]*exec[[:space:]]*,[[:space:]]*(.*)$'
     local focus_webapp="^omarchy-launch-or-focus-webapp[[:space:]]+(${literal}|[[:alnum:]_.+-]+)[[:space:]]+(.+)$"
-    local native_focus='^omarchy-launch-or-focus[[:space:]]+([^[:space:]]+)([[:space:]]+"(uwsm-app|uwsm app) -- ([[:alnum:]_.+-]+)( [-[:alnum:]_=]+)*")?$'
+    local native_focus='^omarchy-launch-or-focus[[:space:]]+([^[:space:]]+)([[:space:]]+"(uwsm-app|uwsm app|omarchy-launch-app) -- ([[:alnum:]_.+-]+)( [-[:alnum:]_=]+)*")?$'
+    local docker_guard='^[[:space:]]*if o[.]cmd_present\("lazydocker"\) then[[:space:]]*$'
+    local skip_docker=false
     local line action command token matched_line window_class program
     local line_number=0
     while IFS= read -r line || [[ -n "$line" ]]; do
         ((line_number++))
+        # In 4.5+ the packaged Docker shortcut exists only with lazydocker.
+        # Older defaults and personal shortcuts can be unconditional.
+        if [[ "${3:-}" == packaged && "$line" =~ $docker_guard ]]; then
+            case "$PACKAGED_DOCKER_ENABLED" in
+                false) skip_docker=true ;;
+                "") hypr_command_present lazydocker || skip_docker=true ;;
+            esac
+            continue
+        fi
+        if [[ "$skip_docker" == true ]]; then
+            [[ "$line" =~ ^[[:space:]]*end[[:space:]]*$ ]] && skip_docker=false
+            continue
+        fi
         matched_line="$line"
         [[ "${3:-}" == line_numbers ]] && matched_line="$line_number"
         action=""
@@ -1183,6 +1223,8 @@ find_bindings_in_file() {
             continue
         fi
 
+        # Quattro's o.launch now emits this literal systemd scope wrapper.
+        [[ "$action" == launch ]] && command=${command#'omarchy-launch-app -- '}
         # This dispatcher launches native Spotify or its web fallback.
         [[ "$action" == omarchy && "$command" == spotify ]] && continue
         if [[ -n "$domains" ]]; then
@@ -1194,6 +1236,8 @@ find_bindings_in_file() {
             [[ "$command" == *[';&|`<>']* || "$command" == *"\$("* ]] && continue
             for token in "${tokens[@]}"; do
                 if [[ -n "$action" ]]; then
+                    # The omarchy dispatcher adds this prefix itself.
+                    [[ "$action" == omarchy ]] && token=${token#omarchy-launch-}
                     if [[ "$command" == "$token" || "$command" == "$token "* ]]; then
                         printf '%s\n' "$matched_line"
                         break
@@ -1202,7 +1246,7 @@ find_bindings_in_file() {
                     # Literal command tokens, with the launchers used by legacy Omarchy.
                     local launcher
                     # shellcheck disable=SC2016 # Match the literal legacy $terminal variable.
-                    for launcher in 'uwsm-app --' 'uwsm app --' \
+                    for launcher in 'uwsm-app --' 'uwsm app --' 'omarchy-launch-app --' \
                         'omarchy-launch-tui' 'omarchy-launch-or-focus-tui' '$terminal -e'; do
                         if [[ "$command" == "$launcher $token" || "$command" == "$launcher $token "* ||
                             "$command" == "$launcher \"$token\"" || "$command" == "$launcher \"$token\" "* ||
@@ -1317,7 +1361,7 @@ find_packaged_unbind_keys() {
             else
                 printf '%s\n' "$key"
             fi
-        done < <(find_bindings_in_file "$1" "$file")
+        done < <(find_bindings_in_file "$1" "$file" packaged)
     done
 }
 
@@ -1326,8 +1370,12 @@ item_has_bindings() {
 }
 
 count_item_bindings() {
-    local bindings
-    bindings=$({ find_app_bindings "$1"; find_packaged_unbind_keys "$1"; } | sort -u)
+    local bindings item
+    # Packages and launchers can share a key, e.g. lazydocker and Docker.
+    bindings=$(for item in "$@"; do
+        find_app_bindings "$item"
+        find_packaged_unbind_keys "$item"
+    done | sort -u)
     if [[ -n "$bindings" ]]; then
         printf '%s\n' "$bindings" | wc -l
     else
@@ -1979,6 +2027,11 @@ remove_items() {
     local total_attempted=$((${#pkg_array[@]} + ${#webapp_array[@]} + ${#npmcli_array[@]} + kept))
     local total_failed=$kept failures=0 binding_failed=false
 
+    # Keep the conditional shortcut visible to removal and cleanup even if
+    # pacman removes lazydocker before we process the Docker launcher.
+    local PACKAGED_DOCKER_ENABLED=false
+    hypr_command_present lazydocker && PACKAGED_DOCKER_ENABLED=true
+
     remove_packages "${pkg_array[@]}"
     failures=$?
     if [[ $failures -gt 0 && "$PACKAGE_PLAN_READY" != true ]]; then
@@ -2153,25 +2206,9 @@ main() {
     
     # Check if any selected items have keyboard shortcuts (user file and/or
     # packaged Omarchy 4 defaults).
-    local selected_items_have_bindings=false
-    local total_bindings=0
-
-    for pkg in "${packages_array[@]}"; do
-        if item_has_bindings "$pkg"; then
-            selected_items_have_bindings=true
-            total_bindings=$((total_bindings + $(count_item_bindings "$pkg")))
-        fi
-    done
-
-    for webapp in "${webapps_array[@]}"; do
-        if item_has_bindings "$webapp"; then
-            selected_items_have_bindings=true
-            total_bindings=$((total_bindings + $(count_item_bindings "$webapp")))
-        fi
-    done
-    
-    # Ask about keyboard shortcut cleanup if selected items have bindings
-    if [[ "$selected_items_have_bindings" == true ]]; then
+    local total_bindings
+    total_bindings=$(count_item_bindings "${packages_array[@]}" "${webapps_array[@]}")
+    if [[ $total_bindings -gt 0 ]]; then
         clear
         
         review_style \
@@ -2357,14 +2394,8 @@ main() {
 
     # Show keyboard shortcuts info if applicable
     if [[ "$REMOVE_BINDINGS" == true ]]; then
-        local total_bindings=0
-        for pkg in "${packages_array[@]}"; do
-            total_bindings=$((total_bindings + $(count_item_bindings "$pkg")))
-        done
-        for webapp in "${webapps_array[@]}"; do
-            total_bindings=$((total_bindings + $(count_item_bindings "$webapp")))
-        done
-        
+        total_bindings=$(count_item_bindings "${packages_array[@]}" "${webapps_array[@]}")
+
         if [[ $total_bindings -gt 0 ]]; then
             review_style \
                 --foreground 51 \

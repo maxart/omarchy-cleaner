@@ -1,5 +1,6 @@
 """4.6 package, launcher and region contracts in disposable homes."""
 from pathlib import Path
+import os
 import shutil
 import subprocess
 import unittest
@@ -8,6 +9,8 @@ import test_cleaner as harness
 
 
 FIXTURES = harness.FIXTURES / '4.6.0-rc3'
+PATCH_FIXTURES = harness.FIXTURES / '4.6.2'
+# The 4.6.1 and 4.6.2 catalogue extractions differ only in their commit IDs.
 CATALOGUE = harness.CATALOGUES['v4.6.0']
 
 
@@ -17,9 +20,9 @@ class Compatibility460Tests(unittest.TestCase):
     calls = harness.CleanerTests.calls
     desktop = harness.CleanerTests.desktop
 
-    def install_helper(self, name):
+    def install_helper(self, name, source=FIXTURES):
         helper = self.bin / name
-        shutil.copyfile(FIXTURES / name, helper)
+        shutil.copyfile(source / name, helper)
         helper.chmod(0o755)
 
     def load_regions(self):
@@ -28,6 +31,12 @@ class Compatibility460Tests(unittest.TestCase):
         self.install_helper('omarchy-region')
         self.region = self.root / 'region'
         self.env['OMARCHY_REGION_FILE'] = str(self.region)
+
+    def isolate_path(self, *extra):
+        # Keep the host's lazydocker, if any, out of the packaged binding check.
+        for command in ('bash', 'awk', 'grep', 'sed', 'readlink', *extra):
+            (self.bin / command).symlink_to(shutil.which(command))
+        self.env['PATH'] = str(self.bin)
 
     def test_current_region_shortcut_only_and_edition_switch(self):
         self.load_regions()
@@ -89,6 +98,40 @@ class Compatibility460Tests(unittest.TestCase):
         self.assertEqual(self.run_bash('get_installed_packages',
                                       INSTALLED_PACKAGES='omarchy-boot-secure fantasi'), 'fantasi\n')
 
+    def test_quattro_platform_exclusions_and_retained_462_choices(self):
+        current = harness.CATALOGUES['quattro-4c19ecc']
+        self.assertEqual(current['x86_64_only'], [])
+        self.assertEqual(current['platform_exclusions'], {'aarch64-apple': ['omarchy-boot-secure']})
+        self.assertEqual(set(CATALOGUE['drop']) - set(current['drop']), {'pinta'})
+        installed = 'omarchy-boot-secure omarchy-splashd ssh-tpm-agent pinta'
+        self.assertEqual(self.run_bash('get_installed_packages', INSTALLED_PACKAGES=installed), 'pinta\n')
+
+    def test_quattro_scoped_launch_commands_match_only_the_selected_program(self):
+        self.packaged.unlink()
+        launch = 'o.bind("SUPER + O", nil, "omarchy-launch-app -- obsidian --new-window")\n'
+        launch += 'o.bind("SUPER + N", nil, { launch = "omarchy-launch-app -- obsidian" })\n'
+        plugin = 'o.bind("SUPER + C", nil, "omarchy-launch-app -- docker compose up")\n'
+        keep = ('o.bind("SUPER + D", nil, "omarchy-launch-app -- docker ps")\n'
+                'o.bind("SUPER + L", nil, "omarchy-launch-app -- lazydocker")\n'
+                'o.bind("SUPER + P", nil, "omarchy-launch-app -- obsidian-personal")\n'
+                'o.bind("SUPER + A", nil, "omarchy-launch-app -- obsidian && other")\n'
+                'o.bind("SUPER + B", nil, "omarchy-launch-app -- " .. program)\n')
+        self.bindings.write_text(launch + keep + plugin)
+        self.assertEqual(self.run_bash('find_app_bindings obsidian'), launch)
+        self.assertEqual(self.run_bash('find_app_bindings docker-compose'), plugin)
+        self.run_bash('cleanup_bindings obsidian docker-compose')
+        self.assertEqual(self.bindings.read_text(), keep)
+
+    def test_quattro_launch_or_focus_checks_the_actual_command(self):
+        self.bindings.unlink()
+        legacy = self.bindings.with_suffix('.conf')
+        prefix = 'bindd = SUPER SHIFT, O, Notes, exec, omarchy-launch-or-focus "^obsidian$" '
+        other = prefix + '"omarchy-launch-app -- my-notes"\n'
+        legacy.write_text(other + prefix + '"omarchy-launch-app -- obsidian"\n'
+                          'bind = SUPER, O, exec, omarchy-launch-app -- obsidian\n')
+        self.run_bash('cleanup_bindings obsidian')
+        self.assertEqual(legacy.read_text(), other)
+
     def test_release_helpers_remove_only_selected_launchers(self):
         for helper in ('omarchy-tui-remove', 'omarchy-webapp-remove'):
             self.install_helper(helper)
@@ -103,6 +146,99 @@ class Compatibility460Tests(unittest.TestCase):
         self.assertFalse(files['Amap'].exists())
         self.assertTrue(files['Herdr'].exists())
         self.assertTrue(files['Netflix'].exists())
+        self.assertFalse(self.calls('sudo'))
+
+    def test_462_edition_launchers_and_conditional_docker_shortcut(self):
+        self.load_regions()
+        self.isolate_path()
+        for region in ('global', 'cn'):
+            with self.subTest(region=region):
+                self.region.write_text(region + '\n')
+                inventory = (PATCH_FIXTURES / f'{region}.applications').read_text()
+                names = [line for line in inventory.splitlines() if line and not line.startswith('#')]
+                entries = CATALOGUE['desktops'] | CATALOGUE['native_desktops']
+                files = [self.desktop(name, entries[name]) for name in names]
+                expected = set(names) & CATALOGUE['desktops'].keys()
+                if region == 'global':
+                    expected.add('Grok')  # Packaged shortcut without a launcher.
+                offered = set(self.run_bash('get_installed_webapps').splitlines())
+                for file in files:
+                    file.unlink()
+                self.assertEqual(offered, expected)
+        self.assertEqual(self.run_bash('find_packaged_unbind_keys docker'), '')
+        self.assertEqual(self.run_bash('find_packaged_unbind_keys obsidian'), 'SUPER + SHIFT + O\n')
+        lazydocker = self.bin / 'lazydocker'
+        lazydocker.write_text('#!/bin/sh\nexit 1\n')
+        # o.cmd_present tests whether the file is readable, even without +x.
+        self.assertEqual(self.run_bash('find_packaged_unbind_keys Docker'), 'SUPER + SHIFT + D\n')
+        lazydocker.chmod(0o755)
+        self.assertEqual(self.run_bash('find_packaged_unbind_keys Docker'), 'SUPER + SHIFT + D\n')
+        lazydocker.chmod(0o111)
+        if not os.access(lazydocker, os.R_OK):
+            self.assertEqual(self.run_bash('find_packaged_unbind_keys Docker'), '')
+
+    def test_462_package_and_shortcut_share_one_conditional_docker_key(self):
+        self.load_regions()
+        self.isolate_path('env', 'sort', 'wc', 'sha256sum', 'dirname', 'mkdir', 'mktemp', 'date',
+                          'cp', 'chmod', 'cmp', 'mv')
+        lazydocker = self.bin / 'lazydocker'
+        lazydocker.touch()
+        engine = 'o.bind("SUPER + E", "Containers", { tui = "docker ps" })\n'
+        self.bindings.write_text(engine)
+        # Model the executable disappearing when pacman removes the package.
+        output = self.run_bash(
+            'remove_packages() { mv -- "$LAZY" "$LAZY.removed" || return 1; REMOVED_PACKAGES=("$@"); }; main',
+            LAZY=str(lazydocker), INSTALLED_PACKAGES='docker lazydocker',
+            FILTER_SELECTION='📦 lazydocker ⌨\n🌐 Docker (shortcut only) ⌨', CONFIRM_RESULT='0')
+        self.assertIn('Docker (shortcut only)', output)
+        self.assertIn('Found 1 keyboard shortcut(s)', output)
+        self.assertIn('Also removing 1 keyboard shortcut(s)', output)
+        self.assertIn('Completed all 2 selected removal(s).', output)
+        self.assertFalse(lazydocker.exists())
+        self.assertFalse(self.calls('omarchy-tui-remove'))
+        self.assertEqual(self.bindings.read_text().count('hl.unbind("SUPER + SHIFT + D")'), 1)
+        self.assertTrue(self.bindings.read_text().endswith(engine))
+        self.assertEqual(next(self.bindings.parent.glob('*.backup.*')).read_text(), engine)
+
+    def test_462_herdr_launcher_cleanup_preserves_native_commands_and_overrides(self):
+        self.load_regions()
+        self.install_helper('omarchy-tui-remove', PATCH_FIXTURES)
+        launcher = self.desktop('Herdr', CATALOGUE['desktops']['Herdr'])
+        keep = ('o.bind("SUPER + CTRL + RETURN", "Personal", "my-command")\n'
+                'o.bind("SUPER + H", nil, { tui = "herdr" })\n'
+                'o.bind("SUPER + M", nil, { omarchy = "omarchy-launch-terminal-herdr" })\n'
+                'o.bind("SUPER + T", nil, "terminal-herdr")\n')
+        original = keep + 'o.bind("SUPER + L", nil, "omarchy-launch-terminal-herdr")\n'
+        original += 'o.bind("SUPER + J", nil, { omarchy = "terminal-herdr" })\n'
+        self.bindings.write_text(original)
+        self.assertEqual(self.run_bash('find_packaged_unbind_keys Herdr'), 'SUPER + CTRL + RETURN\n')
+        self.run_bash('REMOVE_BINDINGS=true; remove_items --webapps-- Herdr')
+        self.assertFalse(launcher.exists())
+        self.assertEqual(next(self.bindings.parent.glob('*.backup.*')).read_text(), original)
+        self.assertTrue(self.bindings.read_text().endswith('hl.unbind("SUPER + CTRL + RETURN")\n\n' + keep))
+        self.assertNotIn('Herdr', self.run_bash('get_installed_webapps').splitlines())
+        self.assertFalse(self.calls('sudo'))
+
+    def test_462_installer_quoted_url_is_checked_again_before_removal(self):
+        self.install_helper('omarchy-webapp-remove', PATCH_FIXTURES)
+        installed = (PATCH_FIXTURES / 'Google Photos.desktop').read_text()
+        launcher = self.desktop('Google Photos', installed)
+        self.assertIn('Google Photos', self.run_bash('get_installed_webapps').splitlines())
+        for argument in ('"https://photos.google.com.evil.example/"',
+                         '"https://photos.google.com@other.example/"',
+                         '"https://photos.google.com/" "--another-argument"',
+                         '"https://photos.google.com/with spaces"',
+                         r'"https://photos.google.com/escaped\"quote"',
+                         '"https://photos.google.com/'):
+            with self.subTest(argument=argument):
+                changed = installed.replace('"https://photos.google.com/"', argument)
+                launcher.write_text(changed)
+                self.run_bash('remove_webapps "Google Photos"', expected=1)
+                self.assertEqual(launcher.read_text(), changed)
+        # Omarchy accepts HTTP(S) schemes case-insensitively and keeps the case.
+        launcher.write_text(installed.replace('https://photos.google.com/', 'HTTPS://Photos.Google.Com/'))
+        self.run_bash('remove_webapps "Google Photos"')
+        self.assertFalse(launcher.exists())
         self.assertFalse(self.calls('sudo'))
 
     def test_shortcut_only_confirmation_cannot_authorize_a_new_launcher(self):

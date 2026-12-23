@@ -1,6 +1,6 @@
 # Contributor and agent guidance
 
-Omarchy Cleaner is a self-contained Bash script using gum for its terminal interface and optional fzf 0.60+ for live previews. Runtime code lives in `omarchy-cleaner.sh`; isolated tests and pinned upstream fixtures live in `tests/`. See the [README](README.md) for usage and coverage, the [3.5.0 release notes](docs/v3.5.0-release.md) for validation, and the [4.5 compatibility report](docs/v4.5.0-compatibility.md) for earlier guest results.
+Omarchy Cleaner is a self-contained Bash script using gum for its terminal interface and optional fzf 0.60+ for live previews. Runtime code lives in `omarchy-cleaner.sh`. Isolated tests and pinned upstream fixtures live in `tests/`. See the [README](README.md) for usage and coverage, the [3.5.1 release notes](docs/v3.5.1-release.md) for validation, and the [4.5 compatibility report](docs/v4.5.0-compatibility.md) for earlier guest results.
 
 ## Code map
 

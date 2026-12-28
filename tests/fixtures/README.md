@@ -29,6 +29,7 @@ Catalogue entries record full commit IDs in `catalogues.json`:
 | 4.6.0 | [1b37ae9](https://github.com/omacom/omarchy/tree/1b37ae97a9c2f52ed8ad156182f6b6505175d10e) | Stable catalogue including the x86_64-only Secure Boot package |
 | 4.6.1 | [9cf54d3](https://github.com/omacom/omarchy/tree/9cf54d3968224fa84cb3e8e8c326b62a0f6f4a6c) | Shared 4.6.0 catalogue, helpers and bindings |
 | 4.6.2 | [ce72105](https://github.com/omacom/omarchy/tree/ce72105dcd52e2708d291c824a55683700d11928) | Shared 4.6.0 catalogue and bindings, updated removal helpers, edition lists and generated webapp |
+| 4.6.3 | [470ba00](https://github.com/omacom/omarchy/tree/470ba00c2fc246eaa5903863d9a81c48225687e1) | Shared 4.6.0 catalogue and bindings, 4.6.2 launcher helpers and edition lists, updated Hermes command layout |
 | Quattro | [4c19ecc](https://github.com/omacom/omarchy/tree/4c19ecce33e99f250604e1a1283c48ef5b0d0b95) | Catalogue with the Apple Silicon exclusion and updated base packages |
 
 The pre-4.0 development fixture `legacy/npm-install-bbdf873.sh` copies [the pnpm wrapper generator](https://github.com/omacom/omarchy/blob/bbdf873aec93e24bbccf62504c71d83b2fb07102/bin/omarchy-npm-install). Its short wrappers call `omarchy-npm-run` and include the binary name separately for aliases such as `playwright-cli`.
@@ -51,7 +52,9 @@ Shared fixtures preserve these verified equivalences:
 
 The `4.6.0-rc3/` directory mirrors the contents of the three corresponding `bin/omarchy-*` scripts and the Lua files in `default/hypr/bindings/`. All six files are byte-identical at the 4.6.0 tag. The stable tests use these shared files and the stable catalogue. They execute the named removal helpers against temporary user launchers with notifications disabled. The default mise declaration file contains only comments and there is no wrapper installer in `install/user/mise.sh` at this tag.
 
-Both 4.6.1 and 4.6.2 reproduce the 4.6.0 catalogue apart from the commit ID. All six shared files still match in 4.6.1. In 4.6.2, `omarchy-webapp-remove` and `omarchy-tui-remove` gained help flags. The `4.6.2/` directory copies those two scripts from `bin/` and the two `default/regions/<region>/applications` files as `<region>.applications`. Its `Google Photos.desktop` came from running `omarchy-webapp-install "Google Photos" "https://photos.google.com/" google-photos` in an empty test home on 4.6.2. This installer quotes the URL, while the shipped desktop leaves it unquoted.
+Versions 4.6.1 through 4.6.3 reproduce the 4.6.0 catalogue apart from the commit ID. All six shared files still match in 4.6.1. In 4.6.2, `omarchy-webapp-remove` and `omarchy-tui-remove` gained help flags. The `4.6.2/` directory copies those two scripts from `bin/` and the two `default/regions/<region>/applications` files as `<region>.applications`. Its `Google Photos.desktop` came from running `omarchy-webapp-install "Google Photos" "https://photos.google.com/" google-photos` in an empty test home on 4.6.2. This installer quotes the URL, while the shipped desktop leaves it unquoted.
+
+The 4.6.3 launcher installers, removal helpers, region lists and application bindings match 4.6.2 byte for byte. The Hermes regression in `test_v460.py` models the command and backup paths from [Omarchy’s 4.6.3 installer test](https://github.com/omacom/omarchy/blob/470ba00c2fc246eaa5903863d9a81c48225687e1/test/shell.d/hermes-install-test.sh). The [4.6.3 helper](https://github.com/omacom/omarchy/blob/470ba00c2fc246eaa5903863d9a81c48225687e1/bin/omarchy-install-hermes-cli) still rejects `--owns`.
 
 Quattro `4c19ecc` uses the same application bindings, region lists and removal helpers as 4.6.2. Its [Lua helpers](https://github.com/omacom/omarchy/blob/4c19ecce33e99f250604e1a1283c48ef5b0d0b95/default/hypr/helpers.lua) wrap application commands with `omarchy-launch-app --`. The development catalogue records the literal Apple Silicon exception in `bin/omarchy-pkg-defaults` under `platform_exclusions`. The x86-only list is empty there. Neither snapshot includes hardware-specific ISO extras from `install/omarchy-other-aarch64.packages`.
 
@@ -62,7 +65,7 @@ The `legacy/` directory pins pre-4 (`v1.1.0`–`v3.8.4`) desktops (`applications
 Use Python 3.11+ to extract a pinned revision from a local Omarchy checkout:
 
 ```bash
-python3 tests/fixtures/extract_catalogue.py your_omarchy_checkout v4.6.2
+python3 tests/fixtures/extract_catalogue.py your_omarchy_checkout v4.6.3
 python3 tests/fixtures/extract_catalogue.py your_omarchy_checkout 4c19ecce33e99f250604e1a1283c48ef5b0d0b95
 ```
 

@@ -10,7 +10,7 @@ import test_cleaner as harness
 
 FIXTURES = harness.FIXTURES / '4.6.0-rc3'
 PATCH_FIXTURES = harness.FIXTURES / '4.6.2'
-# The 4.6.1 and 4.6.2 catalogue extractions differ only in their commit IDs.
+# The 4.6.0–4.6.3 catalogue extractions differ only in their commit IDs.
 CATALOGUE = harness.CATALOGUES['v4.6.0']
 
 
@@ -311,6 +311,33 @@ class Compatibility460Tests(unittest.TestCase):
         self.bindings.write_text(web + native + shared)
         self.assertEqual(self.run_bash('find_app_bindings Spotify'), web)
         self.assertEqual(self.run_bash('find_app_bindings spotify'), native)
+
+    def test_463_hermes_desktop_command_is_kept_when_it_replaces_a_legacy_wrapper(self):
+        command = self.home / '.local/bin/hermes'
+        legacy = '#!/bin/bash\n# Written by omarchy-install-hermes-cli.\n'
+        command.write_text(legacy)
+        self.assertIn('hermes', self.run_bash('get_installed_npm_clis').splitlines())
+
+        # The desktop installer saves the old command and exposes its own runtime.
+        saved = command.parent / '.hermes-before-desktop.abcdef/hermes'
+        saved.parent.mkdir()
+        command.rename(saved)
+        runtime = self.home / '.hermes/hermes-agent/.hermes/bin/hermes'
+        runtime.parent.mkdir(parents=True)
+        runtime.write_text('#!/bin/sh\ntouch "$CALL_LOG.executed"\n')
+        runtime.chmod(0o755)
+        desktop = f'#!/bin/sh\nexec "{runtime}" "$@"\n'
+        command.write_text(desktop)
+        command.chmod(0o755)
+
+        self.run_bash('remove_npm_clis hermes', expected=1)
+        self.assertNotIn('hermes', self.run_bash('get_installed_npm_clis').splitlines())
+        self.assertEqual(command.read_text(), desktop)
+        self.assertEqual(saved.read_text(), legacy)
+        self.assertTrue(runtime.is_file())
+        self.assertFalse(Path(str(self.log) + '.executed').exists())
+        self.assertTrue(all(call[1:] == ['--owns'] for call in self.calls('omarchy-install-hermes-cli')))
+        self.assertFalse(self.calls('sudo'))
 
     def test_pacman_clis_and_empty_mise_file(self):
         helper = self.bin / 'omarchy-mise-default-tools'
